@@ -230,6 +230,9 @@ body:not(.v-search) .chips{display:none}
 .tgroup{display:inline-flex;gap:2px;background:var(--tray-btn);border-radius:11px;padding:2px}
 .tgroup .tbtn{background:transparent;height:34px;min-width:34px;padding:0 8px}
 .wval{min-width:46px!important;font-family:var(--font-tag);font-variant-numeric:tabular-nums}
+#ctx-move{flex:1 0 100%;display:grid;grid-template-columns:repeat(4,1fr)}
+#ctx .tbtn{min-height:44px;min-width:44px;touch-action:manipulation}
+#ctx .ctx-close{height:44px}
 .ctx-row .push{margin-left:auto}
 
 /* Sheet */
@@ -374,8 +377,10 @@ body:not(.v-search) .chips{display:none}
     </div>
     <div class="ctx-row">
       <div class="tgroup" id="ctx-move" role="group" aria-label="順番">
+        <button class="tbtn" id="mv-first" type="button">先頭へ</button>
         <button class="tbtn" id="mv-l" type="button" aria-label="前へ"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
         <button class="tbtn" id="mv-r" type="button" aria-label="後ろへ"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="tbtn" id="mv-last" type="button">末尾へ</button>
       </div>
       <div class="tgroup" id="ctx-weight" role="group" aria-label="強さ">
         <button class="tbtn" id="w-dec" type="button" aria-label="弱くする"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
@@ -861,10 +866,10 @@ body:not(.v-search) .chips{display:none}
       var sub = isGroup ? (s.options.length ? s.options.length + "個から1つ選ばれます" : "候補がまだありません")
               : isRaw ? "ランダム枠の候補（複数タグ）"
               : (s.category === -1 ? "Danbooruにないタグ" : s.category in CAT ? CAT[s.category] : "") + (inGroup ? "・ランダム枠の候補" : "");
-      $("ctx-sub").textContent = sub;
-      var i = picked.indexOf(sel.it);
-      $("mv-l").disabled = inGroup ? sel.it.options.indexOf(sel.opt) <= 0 : i <= 0;
-      $("mv-r").disabled = inGroup ? sel.it.options.indexOf(sel.opt) >= sel.it.options.length - 1 : i >= picked.length - 1;
+      var items = inGroup ? sel.it.options : picked, i = items.indexOf(s);
+      $("ctx-sub").textContent = (i + 1) + " / " + items.length + (sub ? "　" + sub : "");
+      $("mv-first").disabled = $("mv-l").disabled = i <= 0;
+      $("mv-last").disabled = $("mv-r").disabled = i >= items.length - 1;
       $("ctx-weight").hidden = isGroup || isRaw;
       if (!isGroup && !isRaw){
         $("w-val").textContent = wLabel(s.pre || s.post ? braceWeight(s) : s.w);
@@ -876,16 +881,30 @@ body:not(.v-search) .chips{display:none}
       $("ctx-rm").textContent = inGroup ? "候補から外す" : "外す";
     }
     measureTray();
+    if (show) requestAnimationFrame(revealSelection);
   }
   $("ctx-close").addEventListener("click", function(){ sel = null; renderFlow(); renderCtx(); });
+  function revealSelection(){
+    var el = flow.querySelector(".op.on, .tk.on, .gp.on .gp-head");
+    if (!el || $("ctx").hidden) return;
+    var r = el.getBoundingClientRect();
+    var header = document.querySelector(".top");
+    var top = header.offsetHeight + (parseFloat(getComputedStyle(header).top) || 0) + 10;
+    var bottom = $("tray").getBoundingClientRect().top - 10;
+    if (r.top < top) window.scrollBy(0, r.top - top);
+    else if (r.bottom > bottom) window.scrollBy(0, r.bottom - bottom);
+  }
   function move(d){
     if (!sel) return;
-    var arr = sel.opt ? sel.it.options : picked, x = sel.opt || sel.it, i = arr.indexOf(x), j = i + d;
-    if (i < 0 || j < 0 || j >= arr.length) return;
-    arr[i] = arr[j]; arr[j] = x;
+    var arr = sel.opt ? sel.it.options : picked, x = selTag(), i = arr.indexOf(x);
+    var j = d === "first" ? 0 : d === "last" ? arr.length - 1 : i + d;
+    if (i < 0 || j === i || j < 0 || j >= arr.length) return;
+    arr.splice(i, 1);
+    arr.splice(j, 0, x);
     persist(); renderAll();
-    var el = flow.querySelector(".on"); if (el && el.scrollIntoView) el.scrollIntoView({block:"nearest"});
   }
+  $("mv-first").addEventListener("click", function(){ move("first"); });
+  $("mv-last").addEventListener("click", function(){ move("last"); });
   $("mv-l").addEventListener("click", function(){ move(-1); });
   $("mv-r").addEventListener("click", function(){ move(1); });
   function braceWeight(t){                          // { } = ×1.05 each, [ ] = ÷1.05 each
