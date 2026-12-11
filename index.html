@@ -314,6 +314,107 @@ body:not(.v-search) .chips{display:none}
   @keyframes pop{from{opacity:0;margin-bottom:-6px}to{opacity:1;margin-bottom:0}}
 }
 @media (prefers-reduced-motion:reduce){ .tk,.switch .track,.switch .track::after{transition:none} }
+/* Search and editor layout */
+.wrap,.tray{max-width:1080px}
+.mark{width:28px;height:28px;font-size:17px;border-radius:9px;flex-shrink:0}
+.tab,.seg button{min-height:34px;touch-action:manipulation}
+.tab[aria-selected=true],.seg button[aria-pressed=true]{color:var(--accent)}
+.tab .n{color:var(--muted)}
+.sec-head h2{font-size:14px;letter-spacing:.04em;color:var(--ink)}
+.sec-head{gap:6px}
+.empty-list{background:var(--field);padding:16px 10px;line-height:1.7;text-wrap:balance}
+.tools .btn,.selbar .btn{min-height:36px}
+.tray{border:1px solid var(--tray-line)}
+.tray-n{font-size:13px}
+.tray-preview{font-size:12px}
+#copy{min-height:44px;min-width:90px}
+#browse input:focus,#browse select:focus{outline:2px solid var(--accent-line);border-color:var(--accent)}
+#browse-msg{line-height:1.6}
+#browse-list{margin-top:0}
+#browse{padding-inline:12px}
+#browse .layout-bar{margin-top:12px}
+.layout-bar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;background:var(--field);border:1px solid var(--line);padding:3px;border-radius:13px;margin-bottom:12px}
+.layout-bar button{display:flex;align-items:center;justify-content:center;gap:5px;min-width:0;min-height:42px;padding:3px 0;border:0;border-radius:10px;cursor:pointer;background:transparent;color:var(--muted);font-size:12px;font-weight:700;touch-action:manipulation}
+.layout-bar svg{width:18px;height:18px;flex:none;fill:currentColor}
+.layout-bar [aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+.list{--cols:var(--mobile);--gap:8px}
+.list[data-layout=small]{--mobile:4;--size:100px;--gap:5px}
+.list[data-layout=medium]{--mobile:3;--size:145px}
+.list[data-layout=large]{--mobile:2;--size:215px}
+.list[data-layout=xl]{--mobile:1;--size:365px}
+.list.tiles{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:var(--gap);background:none;border:0;box-shadow:none;overflow:visible}
+.tiles .row{position:relative;min-width:0;display:flex;flex-direction:column;align-items:stretch;gap:0;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:13px;overflow:hidden}
+.tiles .row:has(.add.on){border-color:var(--accent);background:var(--accent-soft)}
+.tiles .thumb{display:grid;place-items:center;width:100%;height:auto;aspect-ratio:1;margin:0;border-radius:0;background:var(--field);overflow:hidden}
+.tiles .thumb img{min-width:0;min-height:0;object-fit:cover}
+.tiles .row .thumb + .row-main{padding:8px;gap:5px;justify-content:space-between;align-items:stretch;min-height:48px}
+.tiles .tagname{font-size:13px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tiles .meta{font-size:11px;gap:2px 6px}
+.tiles .alias{display:none}
+.tiles .add{position:absolute;right:5px;top:5px;box-shadow:0 1px 6px #0003;width:36px;height:36px;border-radius:50%;touch-action:manipulation}
+.tiles .add:not(.on){background:#11152ddd;border-color:#ffffff66;color:white}
+.tiles[data-layout=small] .meta,.tiles[data-layout=medium] .cat{display:none}
+.tiles[data-layout=small] .row{border-radius:9px}
+.tiles[data-layout=small] .row .thumb + .row-main{padding:5px 3px;text-align:center;min-height:42px}
+.tiles[data-layout=small] .thumb:not(:has(img)){padding-top:23px;font-size:10px}
+.tiles[data-layout=small] .tagname{font-size:11px}
+.tiles[data-layout=small] .add{width:30px;height:30px;top:2px;right:2px}
+.tiles[data-layout=medium] .tagname{font-size:12px}
+.tiles[data-layout=xl] .thumb{aspect-ratio:5/4}
+.tiles[data-layout=xl] .thumb img{object-fit:contain}
+.tiles[data-layout=xl] .tagname{font-size:15px}
+.tiles[data-layout=xl] .alias{display:inline}
+.tiles[data-layout=xl] .add{width:44px;height:44px;right:10px;top:10px}
+.tiles button:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
+@media(max-width:390px){
+  .layout-bar button{flex-direction:column;gap:1px;font-size:11px}
+  .brand{gap:5px}
+  .brand h1{font-size:13px}
+  .tab{padding-inline:6px}
+  .seg button{padding-inline:7px}
+  .tools .btn{padding-inline:7px;font-size:12px}
+}
+@media(max-width:359px){
+  .tab .n{display:none}
+  main{padding-inline:10px}
+  #browse{padding-inline:8px}
+  .sec-head h2{font-size:13px}
+}
+@media(min-width:600px){
+  .list.tiles{grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--size)),1fr));gap:12px}
+  .layout-bar{max-width:500px}
+  .layout-bar button{font-size:13px}
+  .tiles .row .thumb + .row-main{padding:10px}
+  .tiles .add{width:40px;height:40px}
+  .tiles .tagname{font-size:14px}
+  #browse form{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .sec,#browse{padding:18px}
+  .tray{padding:10px 12px 10px 18px}
+  .tray-preview{font-size:13px}
+  #copy{min-width:120px}
+}
+@media(min-width:800px){
+  .saved{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+  .sv{padding:18px}
+  .sv-actions{margin-top:auto}
+  .top .wrap{display:grid;grid-template-columns:minmax(365px,1fr) 1.2fr;align-items:center;gap:0 20px}
+  .brand{margin:0}
+  .brand h1{font-size:17px}
+  .target{grid-column:1/-1}
+  #v-edit>.panel:first-child{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr)}
+  #v-edit .sec+.sec{border-top:0;border-left:1px solid var(--line);display:flex;flex-direction:column;justify-content:center}
+  #browse form{grid-template-columns:minmax(180px,2fr) repeat(3,minmax(115px,1fr)) 90px}
+  #browse input{grid-column:auto}
+  #browse{scroll-margin-top:90px}
+  #v-search .result-head{margin-bottom:14px}
+  .sec-head h2{font-size:16px}
+  .panel{border-radius:20px}
+}
+@media(hover:hover){
+  .row-main:hover,.layout-bar button[aria-pressed=false]:hover{background:var(--accent-soft)}
+  .thumb:hover img{filter:brightness(1.08)}
+  .add:hover{outline:2px solid var(--accent)}
+}
 </style>
 </head>
 <body class="v-edit">
@@ -367,6 +468,7 @@ body:not(.v-search) .chips{display:none}
           <option value="original">Danbooru順</option>
         </select>
       </div>
+      <div class="layout-bar" id="list-layout" hidden role="group" aria-label="検索結果の表示形式"></div>
       <ul class="list" id="list" hidden></ul>
     </div>
 
@@ -384,7 +486,7 @@ body:not(.v-search) .chips{display:none}
 
           <div id="mode-tags">
             <ul class="flow" id="flow" aria-label="タグの並び"></ul>
-            <p class="empty-list" id="flow-empty">検索して ＋ を押すか、「テキスト」から直接入力すると、ここにタグが並びます。</p>
+            <p class="empty-list" id="flow-empty">検索結果の「＋」でタグを追加できます。<br>直接入力するには「テキスト」を選択。</p>
             <div class="selbar" id="selbar" hidden>
               <span id="sel-n">0個を選択中</span>
               <button class="btn btn-quiet btn-sm" id="sel-cancel" type="button">やめる</button>
@@ -407,9 +509,9 @@ body:not(.v-search) .chips{display:none}
           <p class="note"><label class="switch" for="opt-us"><input id="opt-us" type="checkbox" checked><span class="track" aria-hidden="true"></span>アンダーバーをスペースにしてコピー</label></p>
         </section>
         <section class="sec" aria-labelledby="h-save">
-          <div class="sec-head"><h2 id="h-save">保存</h2></div>
+          <div class="sec-head"><h2 id="h-save">名前を付けて保存</h2></div>
           <div class="save-row">
-            <input id="save-name" type="text" maxlength="40" enterkeyhint="done" placeholder="名前を付ける（例: 制服の女の子）" autocomplete="off" aria-label="保存する名前">
+            <input id="save-name" type="text" maxlength="40" enterkeyhint="done" placeholder="プロンプトの名前" autocomplete="off" aria-label="保存する名前">
             <button class="btn btn-primary" id="save" type="button">保存</button>
           </div>
         </section>
@@ -441,7 +543,8 @@ body:not(.v-search) .chips{display:none}
           </select>
           <button class="btn btn-primary" id="browse-submit">検索</button>
         </form>
-        <p id="browse-msg" class="status" role="status">空欄で検索すると全タグが対象になります。</p>
+        <p id="browse-msg" class="status" role="status">空欄のまま検索すると、全タグが対象になります。</p>
+        <div class="layout-bar" id="browse-list-layout" role="group" aria-label="詳細検索の表示形式" hidden></div>
         <ul id="browse-list" class="list" hidden></ul>
         <div id="browse-pages" hidden>
           <button class="btn btn-line" id="browse-prev" type="button">前へ</button>
@@ -728,7 +831,7 @@ body:not(.v-search) .chips{display:none}
       }
       return count || a.rank - b.rank;
     });
-    renderResults();
+    renderRows(list,lastResults);
   }
   sort.addEventListener("change",function(){
     store("dtd.sort",sort.value);
@@ -741,7 +844,7 @@ body:not(.v-search) .chips{display:none}
     if (view !== "search") homeView = view;
     setView("search");
     lastResults = [];
-    renderResults();
+    renderRows(list,lastResults);
     var my = ++seq;
     statusEl.className="status"; statusEl.textContent="検索中…";
     var query = /[^\x00-\x7F]/.test(term) ? term : term.toLowerCase().replace(/\s+/g,"_");
@@ -762,9 +865,72 @@ body:not(.v-search) .chips{display:none}
   }
   function isPicked(name){ return picked.some(function(p){ return p.type === "tag" && p.name === name; }); }
   function inTarget(name){ return !!target && target.options.some(function(o){ return o.type === "tag" && o.name === name; }); }
+  // Layout preferences belong to the three independent result types.
+  var layouts = ["list","small","medium","large","xl"];
+  function layoutKey(container){
+    return container === list ? "search" : artists ? "artists" : "tags";
+  }
+  function layoutIcon(index){
+    var shapes = "";
+    if (!index){
+      for (var y=2;y<24;y+=8) shapes += '<rect x="1" y="'+y+'" width="5" height="5" rx="1"/><rect x="9" y="'+(y+1)+'" width="14" height="3" rx="1"/>';
+    } else {
+      var n = 5-index, step = 24/n;
+      for (var i=0;i<n*n;i++) shapes += '<rect x="'+(1+i%n*step)+'" y="'+(1+Math.floor(i/n)*step)+'" width="'+(step-2)+'" height="'+(step-2)+'" rx="1.2"/>';
+    }
+    return '<svg viewBox="0 0 24 24" aria-hidden="true">'+shapes+'</svg>';
+  }
+  function applyLayout(container,mode){
+    container.dataset.layout = mode;
+    container.classList.toggle("tiles",mode !== "list");
+    $(container.id+"-layout").querySelectorAll("button").forEach(function(btn){
+      btn.setAttribute("aria-pressed",btn.dataset.mode === mode);
+    });
+  }
+  function restoreLayout(container){
+    var key = layoutKey(container), mode = load("dtd.layout."+key,null);
+    applyLayout(container,layouts.includes(mode) ? mode : {search:"list",tags:"medium",artists:"large"}[key]);
+  }
+  function setupLayout(container){
+    var bar = $(container.id+"-layout");
+    var labels = ["一覧","小","中","大","特大"];
+    bar.innerHTML = layouts.map(function(mode,i){
+      var name = labels[i]+(i ? "アイコン" : "表示");
+      return '<button type="button" data-mode="'+mode+'" aria-controls="'+container.id+'" title="'+name+'" aria-label="'+name+'">'+layoutIcon(i)+labels[i]+'</button>';
+    }).join("");
+    bar.addEventListener("click",function(e){
+      var btn = e.target.closest("button");
+      if (!btn || btn.dataset.mode === container.dataset.layout) return;
+      applyLayout(container,btn.dataset.mode);
+      store("dtd.layout."+layoutKey(container),btn.dataset.mode);
+      refreshThumbs(container);
+    });
+    restoreLayout(container);
+  }
+  function refreshThumbs(container){
+    container.querySelectorAll(".thumb").forEach(function(btn){
+      observer.unobserve(btn);
+      pending.delete(btn);
+      observer.observe(btn);
+    });
+  }
   function renderResults(){
     renderRows(list,lastResults);
     renderRows($("browse-list"),browseRows);
+  }
+  function syncRowButtons(container,rows){
+    container.querySelectorAll("[data-add]").forEach(function(btn,i){
+      var name = rows[i].value, on = target ? inTarget(name) : isPicked(name);
+      var what = target ? "ランダム枠" : "プロンプト";
+      btn.classList.toggle("on",on);
+      btn.classList.toggle("rand",!!target);
+      btn.setAttribute("aria-pressed",on);
+      btn.setAttribute("aria-label",name+" を"+what+(on?"から外す":"に追加"));
+      btn.innerHTML = on ? IC.check : IC.plus;
+      var title = container.children[i].querySelector(".tagname");
+      title.textContent = nameOut(name);
+      title.title = name;
+    });
   }
   function renderRows(container,rows){
     container.querySelectorAll(".thumb").forEach(function(btn){
@@ -772,20 +938,20 @@ body:not(.v-search) .chips{display:none}
       pending.delete(btn);
     });
     container.hidden = !rows.length;
+    $(container.id+"-layout").hidden = !rows.length;
     container.innerHTML = rows.map(function(r, i){
       var c = r.category in CAT ? r.category : 0;
       var alias = r.antecedent ? '<span class="alias">← ' + esc(r.antecedent) + '</span>' : "";
-      var on = target ? inTarget(r.value) : isPicked(r.value);
-      var what = target ? "ランダム枠" : "プロンプト";
       return '<li class="row k'+c+'">' +
         '<button type="button" class="thumb" disabled aria-label="'+esc(r.value)+' の画像を拡大">…</button>' +
         '<button class="row-main" type="button" data-i="'+i+'">' +
           '<span class="tagname">'+esc(nameOut(r.value))+'</span>' +
           '<span class="meta"><span class="cat">'+CAT[c]+'</span><span class="count">'+fmtCount(r.post_count||0)+' 件</span>'+alias+'</span>' +
         '</button>' +
-        '<button class="add'+(on?' on':'')+(target?' rand':'')+'" type="button" data-add="'+i+'" aria-label="'+esc(r.value)+' を'+what+(on?'から外す':'に追加')+'">'+(on?IC.check:IC.plus)+'</button>' +
+        '<button class="add" type="button" data-add="'+i+'"></button>' +
       '</li>';
     }).join("");
+    syncRowButtons(container,rows);
     container.querySelectorAll(".thumb").forEach(function(btn,i){
       btn.dataset.name = rows[i].value;
       observer.observe(btn);
@@ -828,6 +994,7 @@ body:not(.v-search) .chips{display:none}
     if (artists === next) return;
     criteria[+artists] = {term:keyword.value,match:match.value,order:order.value};
     artists = next;
+    restoreLayout($("browse-list"));
     $("find-tags").setAttribute("aria-pressed", !artists);
     $("find-artists").setAttribute("aria-pressed", artists);
     $("tag-category").hidden = artists;
@@ -926,7 +1093,9 @@ body:not(.v-search) .chips{display:none}
     if (sel && (picked.indexOf(sel.it) < 0 || (sel.opt && sel.it.options.indexOf(sel.opt) < 0))) sel = null;
     checked.forEach(function(it){ if (picked.indexOf(it) < 0) checked.delete(it); });
     if (selectMode && picked.filter(function(p){ return p.type === "tag"; }).length < 2) selectMode = false;
-    renderTarget(); renderTray(); renderFlow(); syncEditor(); renderResults(); renderCtx();
+    renderTarget(); renderTray(); renderFlow(); syncEditor(); renderCtx();
+    syncRowButtons(list,lastResults);
+    syncRowButtons($("browse-list"),browseRows);
     $("tab-edit-n").textContent = picked.length ? picked.length : "";
     if (!$("sheet").hidden) renderSheetActions();
   }
@@ -1523,7 +1692,13 @@ body:not(.v-search) .chips{display:none}
     btn.replaceChildren(img);
     btn.disabled = false;
     btn.onclick = function(){ showGallery(name,posts,index); };
-    loadImage(img,imageURLs(posts[index],false),function(url,reason){
+    var urls = imageURLs(posts[index],false);
+    var viewList = btn.closest(".list");
+    var layout = viewList && viewList.dataset.layout;
+    var desired = layout === "xl" ? "720x720" : layout === "large" || layout === "medium" ? "360x360" : "";
+    var best = desired && urls.find(function(u){ return u.includes("/"+desired+"/"); });
+    if (best) urls = [best].concat(urls.filter(function(u){ return u !== best; }));
+    loadImage(img,urls,function(url,reason){
       if (url){
         if (samples.contains(btn) && samples.querySelectorAll("img").length === posts.length){
           sampleMsg.textContent = "一般向けサンプル · タップで拡大";
@@ -1733,6 +1908,7 @@ body:not(.v-search) .chips{display:none}
   $("scrim").addEventListener("click", closeSheet);
   document.addEventListener("keydown", function(e){ if (e.key==="Escape" && !viewer.open && !$("sheet").hidden) closeSheet(); });
 
+  setupLayout(list); setupLayout($("browse-list"));
   setView("edit"); renderAll(); renderSaved(); lookupCategories();
   if (new URLSearchParams(location.search).has("imageTest")) checkImages();
   window.addEventListener("resize", measureTray);
