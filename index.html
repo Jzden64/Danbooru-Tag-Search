@@ -1357,26 +1357,55 @@ body:not(.v-search) .chips{display:none}
       }catch(e){ return false; }
     })));
   }
-  function loadImage(img,urls,done){
-    var timer;
-    function next(){
-      clearTimeout(timer);
-      if (!img.isConnected) return;
-      if (!urls.length){
-        img.onerror = img.onload = null;
-        done(null);
-        return;
-      }
-      var url = urls.shift();
-      img.onload = function(){
+  // Some browsers can fetch CDN data even when embedding a remote image fails.
+  var useBlob = false;
+  function displaySource(img,src){
+    return new Promise(function(resolve){
+      var timer = setTimeout(function(){ finish(false); },10000);
+      function finish(ok){
         clearTimeout(timer);
-        if (img.isConnected) done(url);
-      };
-      img.onerror = next;
-      timer = setTimeout(next,10000);
-      img.src = url;
+        img.onload = img.onerror = null;
+        resolve(ok);
+      }
+      img.onload = function(){ finish(img.naturalWidth > 0); };
+      img.onerror = function(){ finish(false); };
+      img.src = src;
+    });
+  }
+  async function fetchImage(img,url){
+    var controller = new AbortController(), local;
+    var timeout = setTimeout(function(){ controller.abort(); },10000);
+    try{
+      var response = await fetch(url,{credentials:"omit",referrerPolicy:"no-referrer",
+        cache:"no-store",signal:controller.signal});
+      if (!response.ok) return "HTTP "+response.status;
+      var data = await response.blob();
+      if (!/^image\/(jpeg|png|gif|webp|avif)$/i.test(data.type)) return "画像以外の応答";
+      if (!img.isConnected) return "中断";
+      local = URL.createObjectURL(data);
+      return await displaySource(img,local) ? "" : "画像形式エラー";
+    }catch(err){
+      return err.name === "AbortError" ? "時間切れ" : "配信元への接続失敗";
+    }finally{
+      clearTimeout(timeout);
+      if (local) URL.revokeObjectURL(local);
     }
-    next();
+  }
+  async function loadImage(img,urls,done){
+    var reason = "画像なし";
+    for (var i=0; i<urls.length && img.isConnected; i++){
+      var url = urls[i];
+      if (!useBlob && await displaySource(img,url)) return done(url);
+      if (!img.isConnected) return;
+      if (i === 0 || useBlob){
+        reason = await fetchImage(img,url);
+        if (!img.isConnected) return;
+        if (!reason){ useBlob = true; return done(url); }
+        if (useBlob && await displaySource(img,url)) return done(url);
+        if (reason === "HTTP 429") break;
+      }
+    }
+    if (img.isConnected) done(null,reason);
   }
   function postsFor(name){
     if (cache.has(name)) return cache.get(name);
@@ -1411,7 +1440,7 @@ body:not(.v-search) .chips{display:none}
     btn.replaceChildren(img);
     btn.disabled = false;
     btn.onclick = function(){ showGallery(name,posts,index); };
-    loadImage(img,imageURLs(posts[index],false),function(url){
+    loadImage(img,imageURLs(posts[index],false),function(url,reason){
       if (url){
         if (samples.contains(btn) && samples.querySelectorAll("img").length === posts.length){
           sampleMsg.textContent = "一般向けサンプル · タップで拡大";
@@ -1419,12 +1448,14 @@ body:not(.v-search) .chips{display:none}
         return;
       }
       btn.textContent = "再読込";
+      if (btn.title && !samples.contains(btn)) toast("画像の再読込に失敗しました（"+reason+"）");
+      btn.title = reason;
       btn.setAttribute("aria-label",name+" の画像を再読込");
       btn.onclick = function(){
         btn.setAttribute("aria-label",name+" の画像を拡大");
         thumbnail(btn,name,posts,index);
       };
-      if (samples.contains(btn)) sampleMsg.textContent = "画像配信元に接続できません。再読込を押してください。";
+      if (samples.contains(btn)) sampleMsg.textContent = reason+"。再読込を押してください。";
     });
   }
   function pump(){
@@ -1502,9 +1533,9 @@ body:not(.v-search) .chips{display:none}
     stage.replaceChildren(img);
     zoomPhoto(false);
     status.textContent = "読み込み中…";
-    loadImage(img,imageURLs(post,true),function(url){
+    loadImage(img,imageURLs(post,true),function(url,reason){
       if (!url){
-        status.textContent = "画像を読み込めませんでした。";
+        status.textContent = reason+"。画像を読み込めませんでした。";
         var retry = document.createElement("button");
         retry.textContent = "再読み込み";
         retry.onclick = function(){ displayPhoto(index); };
