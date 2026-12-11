@@ -1375,7 +1375,7 @@ body:not(.v-search) .chips{display:none}
     })));
   }
   // Some browsers can fetch CDN data even when embedding a remote image fails.
-  var imageMode = load("dtd.imageMode","origin");
+  var imageMode = load("dtd.imageMode",null);
   var useBlob = imageMode === "blob";
   function displaySource(img,src){
     return new Promise(function(resolve){
@@ -1409,24 +1409,32 @@ body:not(.v-search) .chips{display:none}
       if (local) URL.revokeObjectURL(local);
     }
   }
+  // Keep cache entries for different referrer policies separate, including retries.
+  function directImage(img,url,mode,retry){
+    var src = new URL(url);
+    src.searchParams.set("dtd",mode+"-1"+(retry ? "-"+Date.now() : ""));
+    img.referrerPolicy = mode === "private" ? "no-referrer" : "origin";
+    return displaySource(img,src.href);
+  }
   async function loadImage(img,urls,done){
-    var reason = "画像なし";
+    var reason = "表示失敗";
+    var preferred = imageMode === "private" ? "private" : "origin";
+    var retry = !!img.parentElement.title || img.parentElement.dataset.retry === "1";
+    delete img.parentElement.dataset.retry;
     for (var i=0; i<urls.length && img.isConnected; i++){
       var url = urls[i];
-      if (!useBlob && await displaySource(img,url)) return done(url);
+      if (!useBlob && await directImage(img,url,preferred,retry)) return done(url);
       if (!img.isConnected) return;
-      if (!useBlob && i === 0){
-        img.referrerPolicy = img.referrerPolicy === "origin" ? "no-referrer" : "origin";
-        if (await displaySource(img,url)) return done(url);
-      }
-      if (!img.isConnected) return;
+      // A successful device test takes precedence for every size.
+      if (imageMode === "origin" || imageMode === "private") continue;
       if (i === 0 || useBlob){
         reason = await fetchImage(img,url);
         if (!img.isConnected) return;
         if (!reason){ useBlob = true; return done(url); }
-        if (useBlob && await displaySource(img,url)) return done(url);
+        if (useBlob && await directImage(img,url,preferred,retry)) return done(url);
         if (reason === "HTTP 429") break;
       }
+      if (i === 0 && img.isConnected && await directImage(img,url,"private",retry)) return done(url);
     }
     if (img.isConnected) done(null,reason);
   }
@@ -1512,7 +1520,6 @@ body:not(.v-search) .chips{display:none}
     }
     var img = new Image();
     img.alt = "";
-    img.referrerPolicy = imageMode === "private" ? "no-referrer" : "origin";
     btn.replaceChildren(img);
     btn.disabled = false;
     btn.onclick = function(){ showGallery(name,posts,index); };
@@ -1607,7 +1614,6 @@ body:not(.v-search) .chips{display:none}
     $("photo-source").href = API+"/posts/"+post.id;
     var status = $("photo-status"), img = new Image();
     img.alt = $("photo-title").textContent + " #" + post.id;
-    img.referrerPolicy = imageMode === "private" ? "no-referrer" : "origin";
     stage.replaceChildren(img);
     zoomPhoto(false);
     status.textContent = "読み込み中…";
@@ -1616,7 +1622,7 @@ body:not(.v-search) .chips{display:none}
         status.textContent = reason+"。画像を読み込めませんでした。";
         var retry = document.createElement("button");
         retry.textContent = "再読み込み";
-        retry.onclick = function(){ displayPhoto(index); };
+        retry.onclick = function(){ stage.dataset.retry = "1"; displayPhoto(index); };
         status.appendChild(retry);
       } else status.textContent = url === post.large_file_url ? "" : "プレビュー画質で表示中";
     });
