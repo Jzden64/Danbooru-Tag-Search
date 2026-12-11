@@ -636,8 +636,8 @@ body:not(.v-search) .chips{display:none}
   }
 
   /* ---------- network ---------- */
-  function getJSON(path){
-    return fetch(API + path, {headers:{"Accept":"application/json"}}).then(function(r){
+  function getJSON(path,signal){
+    return fetch(API + path, {signal:signal, headers:{"Accept":"application/json"}}).then(function(r){
       if (!r.ok) { var e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
       return r.json();
     });
@@ -1342,21 +1342,59 @@ body:not(.v-search) .chips{display:none}
   var samples = $("samples"), sampleLoad = $("sample-load"), sampleMsg = $("sample-msg");
   // Share metadata across result lists and the detail sheet. Fetch large images only on demand.
   var cache = new Map(), pending = new Set(), busy = false, pauseUntil = 0;
+  function imageURLs(post,large){
+    var sizes = {};
+    var variants = post.media_asset && post.media_asset.variants;
+    if (Array.isArray(variants)) variants.forEach(function(v){ sizes[v.type] = v.url; });
+    var small = [post.preview_file_url,sizes["180x180"],sizes["360x360"],sizes["720x720"]];
+    var urls = large ? [post.large_file_url,sizes.sample].concat(small.reverse()) : small;
+    return Array.from(new Set(urls.filter(function(url){
+      if (typeof url !== "string") return false;
+      try{
+        var u = new URL(url);
+        return u.protocol === "https:" && /(^|\.)donmai\.us$/.test(u.hostname) &&
+          /\.(jpe?g|png|webp|gif|avif)$/i.test(u.pathname);
+      }catch(e){ return false; }
+    })));
+  }
+  function loadImage(img,urls,done){
+    var timer;
+    function next(){
+      clearTimeout(timer);
+      if (!img.isConnected) return;
+      if (!urls.length){
+        img.onerror = img.onload = null;
+        done(null);
+        return;
+      }
+      var url = urls.shift();
+      img.onload = function(){
+        clearTimeout(timer);
+        if (img.isConnected) done(url);
+      };
+      img.onerror = next;
+      timer = setTimeout(next,10000);
+      img.src = url;
+    }
+    next();
+  }
   function postsFor(name){
     if (cache.has(name)) return cache.get(name);
     if (Date.now() < pauseUntil) return Promise.reject({status:429});
     var path = "/posts.json?tags=" + encodeURIComponent(name + " rating:g") +
-      "&limit=3&only=id,rating,preview_file_url,large_file_url";
-    var request = getJSON(path).then(function(posts){
-      return posts.filter(function(p){
-        return p.rating === "g" && Number.isInteger(p.id) &&
-          /^https:\/\/cdn\.donmai\.us\//.test(p.preview_file_url);
-      });
+      "&limit=3&only=id,rating,preview_file_url,large_file_url,media_asset%5Bvariants%5D";
+    var controller = new AbortController();
+    var timeout = setTimeout(function(){ controller.abort(); },12000);
+    var request = getJSON(path,controller.signal).then(function(posts){
+      var safe = posts.filter(function(p){ return p.rating === "g" && Number.isInteger(p.id); });
+      var available = safe.filter(function(p){ return imageURLs(p,false).length; });
+      if (safe.length && !available.length) throw new Error("No preview URLs");
+      return available;
     }).catch(function(err){
       cache.delete(name);
       if (err.status === 429) pauseUntil = Date.now()+30000;
       throw err;
-    });
+    }).finally(function(){ clearTimeout(timeout); });
     if (cache.size >= 120) cache.delete(cache.keys().next().value);
     cache.set(name,request);
     return request;
@@ -1370,11 +1408,24 @@ body:not(.v-search) .chips{display:none}
     var img = new Image();
     img.alt = "";
     img.referrerPolicy = "no-referrer";
-    img.onerror = function(){ btn.textContent = "拡大"; };
-    img.src = posts[index].preview_file_url;
     btn.replaceChildren(img);
     btn.disabled = false;
     btn.onclick = function(){ showGallery(name,posts,index); };
+    loadImage(img,imageURLs(posts[index],false),function(url){
+      if (url){
+        if (samples.contains(btn) && samples.querySelectorAll("img").length === posts.length){
+          sampleMsg.textContent = "一般向けサンプル · タップで拡大";
+        }
+        return;
+      }
+      btn.textContent = "再読込";
+      btn.setAttribute("aria-label",name+" の画像を再読込");
+      btn.onclick = function(){
+        btn.setAttribute("aria-label",name+" の画像を拡大");
+        thumbnail(btn,name,posts,index);
+      };
+      if (samples.contains(btn)) sampleMsg.textContent = "画像配信元に接続できません。再読込を押してください。";
+    });
   }
   function pump(){
     if (busy || !pending.size) return;
@@ -1451,16 +1502,15 @@ body:not(.v-search) .chips{display:none}
     stage.replaceChildren(img);
     zoomPhoto(false);
     status.textContent = "読み込み中…";
-    var large = /^https:\/\/cdn\.donmai\.us\/.*\.(jpg|jpeg|png|webp|gif|avif)$/i.test(post.large_file_url);
-    img.onload = function(){
-      if (stage.contains(img)) status.textContent = large ? "" : "プレビュー画質で表示中";
-    };
-    img.onerror = function(){
-      if (!stage.contains(img)) return;
-      if (large){ large = false; img.src = post.preview_file_url; }
-      else status.textContent = "画像を読み込めませんでした。";
-    };
-    img.src = large ? post.large_file_url : post.preview_file_url;
+    loadImage(img,imageURLs(post,true),function(url){
+      if (!url){
+        status.textContent = "画像を読み込めませんでした。";
+        var retry = document.createElement("button");
+        retry.textContent = "再読み込み";
+        retry.onclick = function(){ displayPhoto(index); };
+        status.appendChild(retry);
+      } else status.textContent = url === post.large_file_url ? "" : "プレビュー画質で表示中";
+    });
   }
   $("photo-close").onclick = function(){ viewer.close(); };
   viewer.onclose = function(){ stage.replaceChildren(); gallery = []; pump(); };
@@ -1482,8 +1532,8 @@ body:not(.v-search) .chips{display:none}
         var btn = document.createElement("button");
         btn.type = "button";
         btn.setAttribute("aria-label","サンプル "+(i+1)+" を拡大");
-        thumbnail(btn,name,posts,i);
         samples.appendChild(btn);
+        thumbnail(btn,name,posts,i);
       });
       sampleLoad.hidden = true;
       sampleMsg.textContent = posts.length ? "一般向けサンプル · タップで拡大" : "一般向けのサンプルがありません。";
