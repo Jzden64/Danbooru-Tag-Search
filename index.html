@@ -97,9 +97,28 @@ main{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px
 #browse-msg{margin:10px 0 0}
 #browse-list{margin-top:10px;box-shadow:none}
 #browse-pages{display:flex;align-items:center;justify-content:space-between;margin-top:10px;font-size:13px}
+.thumb{flex:none;width:56px;height:56px;padding:0;margin:8px 0 8px 9px;border:0;border-radius:10px;background:var(--field);color:var(--muted);font-size:11px;overflow:hidden;cursor:zoom-in}
+.thumb:disabled{cursor:default}
+.thumb img{display:block;width:100%;height:100%;object-fit:cover}
+.row .thumb + .row-main{padding-left:4px}
+html:has(#viewer[open]){overflow:hidden}
+#viewer{background:#101119;color:#fff;border:0;padding:0;width:min(100%,960px);height:100%;max-width:100%;max-height:100%;margin:auto;overscroll-behavior:contain}
+#viewer::backdrop{background:rgba(0,0,0,.88)}
+#viewer[open]{display:flex;flex-direction:column}
+#viewer header,#viewer footer{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:10px 12px;font-size:13px}
+#viewer header{padding-top:max(10px,env(safe-area-inset-top))}
+#viewer footer{padding-bottom:max(10px,env(safe-area-inset-bottom))}
+#viewer button,#viewer a{display:grid;place-items:center;border:0;color:white;background:#292b3b;border-radius:12px;min-height:44px;min-width:44px;font-size:14px;padding:0 10px;cursor:pointer;text-decoration:none}
+#viewer button:disabled{opacity:.35}
+#viewer a{color:#c6ccff}
+#photo-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#photo-stage{flex:1;min-height:0;overflow:auto;background:#08090d;overscroll-behavior:contain}
+#photo-stage img{display:block;width:100%;height:100%;object-fit:contain;cursor:zoom-in}
+#photo-stage.zoom img{width:200%;height:200%;cursor:zoom-out}
+#photo-status{font-size:12px;color:#c6ccff;text-align:center}
 #samples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
 #sample-box{margin-bottom:16px}
-#samples a{display:grid;place-items:center;background:var(--field);border-radius:10px;overflow:hidden;font-size:12px;aspect-ratio:1}
+#samples button{width:100%;padding:0;border:0;cursor:zoom-in;color:var(--muted);display:grid;place-items:center;background:var(--field);border-radius:10px;overflow:hidden;font-size:12px;aspect-ratio:1}
 #samples img{width:100%;height:100%;object-fit:contain;min-height:0}
 #sample-msg{font-size:12px;color:var(--muted);margin:6px 0}
 .status{color:var(--muted);font-size:12.5px;margin:0 2px 10px}
@@ -481,6 +500,18 @@ body:not(.v-search) .chips{display:none}
 
 <div class="toast" id="toast" role="status" hidden><span id="toast-msg"></span><button id="toast-act" type="button" hidden></button></div>
 
+<dialog id="viewer" aria-labelledby="photo-title">
+  <header><strong id="photo-title"></strong><span id="photo-count"></span>
+    <button type="button" id="photo-close" autofocus>閉じる</button></header>
+  <div id="photo-stage"></div>
+  <div id="photo-status" role="status"></div>
+  <footer>
+    <button id="photo-prev" aria-label="前の画像">←</button>
+    <button id="photo-zoom">2倍</button>
+    <a id="photo-source" target="_blank" rel="noopener noreferrer">Danbooru ↗</a>
+    <button id="photo-next" aria-label="次の画像">→</button>
+  </footer>
+</dialog>
 <script>
 (function(){
   "use strict";
@@ -647,7 +678,7 @@ body:not(.v-search) .chips{display:none}
     $("tab-saved").setAttribute("aria-selected", v === "saved");
     renderCtx();
   }
-  function goHome(v){ clearTimeout(timer); lastResults = []; q.value = ""; $("clear").hidden = true; seq++; list.innerHTML = ""; list.hidden = true; statusEl.textContent = ""; homeView = v; setView(v); syncEditor(); }
+  function goHome(v){ clearTimeout(timer); lastResults = []; q.value = ""; $("clear").hidden = true; seq++; renderRows(list,[]); statusEl.textContent = ""; homeView = v; setView(v); syncEditor(); }
   $("tab-edit").addEventListener("click", function(){ if (view === "search") goHome("edit"); else { homeView = "edit"; setView("edit"); } });
   $("tab-saved").addEventListener("click", function(){ if (view === "search") goHome("saved"); else { homeView = "saved"; setView("saved"); } });
   function setMode(m){
@@ -719,6 +750,10 @@ body:not(.v-search) .chips{display:none}
     renderRows($("browse-list"),browseRows);
   }
   function renderRows(container,rows){
+    container.querySelectorAll(".thumb").forEach(function(btn){
+      observer.unobserve(btn);
+      pending.delete(btn);
+    });
     container.hidden = !rows.length;
     container.innerHTML = rows.map(function(r, i){
       var c = r.category in CAT ? r.category : 0;
@@ -726,6 +761,7 @@ body:not(.v-search) .chips{display:none}
       var on = target ? inTarget(r.value) : isPicked(r.value);
       var what = target ? "ランダム枠" : "プロンプト";
       return '<li class="row k'+c+'">' +
+        '<button type="button" class="thumb" disabled aria-label="'+esc(r.value)+' の画像を拡大">…</button>' +
         '<button class="row-main" type="button" data-i="'+i+'">' +
           '<span class="tagname">'+esc(nameOut(r.value))+'</span>' +
           '<span class="meta"><span class="cat">'+CAT[c]+'</span><span class="count">'+fmtCount(r.post_count||0)+' 件</span>'+alias+'</span>' +
@@ -733,6 +769,10 @@ body:not(.v-search) .chips{display:none}
         '<button class="add'+(on?' on':'')+(target?' rand':'')+'" type="button" data-add="'+i+'" aria-label="'+esc(r.value)+' を'+what+(on?'から外す':'に追加')+'">'+(on?IC.check:IC.plus)+'</button>' +
       '</li>';
     }).join("");
+    container.querySelectorAll(".thumb").forEach(function(btn,i){
+      btn.dataset.name = rows[i].value;
+      observer.observe(btn);
+    });
   }
   q.addEventListener("input", function(){ clearTimeout(timer); var v=q.value; timer=setTimeout(function(){ search(v); }, 260); });
   q.addEventListener("keydown", function(e){ if (e.key==="Enter"){ clearTimeout(timer); search(q.value); q.blur(); } });
@@ -824,7 +864,7 @@ body:not(.v-search) .chips{display:none}
           antecedent:aliases.join(" / ")};
       });
       renderRows($("browse-list"),browseRows);
-      msg.textContent = rows.length ? "名前で詳細を表示 · ＋で追加" :
+      msg.textContent = rows.length ? "画像で拡大 · 名前で詳細 · ＋で追加" :
         page > 1 ? "これ以上の結果はありません。" : "該当する名前がありません。条件を変えてお試しください。";
       $("browse-page").textContent = page + " ページ目";
       $("browse-prev").disabled = page === 1;
@@ -1300,33 +1340,158 @@ body:not(.v-search) .chips{display:none}
   /* ---------- detail sheet ---------- */
   var current = null, sheetSeq = 0;
   var samples = $("samples"), sampleLoad = $("sample-load"), sampleMsg = $("sample-msg");
+  // Share metadata across result lists and the detail sheet. Fetch large images only on demand.
+  var cache = new Map(), pending = new Set(), busy = false, pauseUntil = 0;
+  function postsFor(name){
+    if (cache.has(name)) return cache.get(name);
+    if (Date.now() < pauseUntil) return Promise.reject({status:429});
+    var path = "/posts.json?tags=" + encodeURIComponent(name + " rating:g") +
+      "&limit=3&only=id,rating,preview_file_url,large_file_url";
+    var request = getJSON(path).then(function(posts){
+      return posts.filter(function(p){
+        return p.rating === "g" && Number.isInteger(p.id) &&
+          /^https:\/\/cdn\.donmai\.us\//.test(p.preview_file_url);
+      });
+    }).catch(function(err){
+      cache.delete(name);
+      if (err.status === 429) pauseUntil = Date.now()+30000;
+      throw err;
+    });
+    if (cache.size >= 120) cache.delete(cache.keys().next().value);
+    cache.set(name,request);
+    return request;
+  }
+  function thumbnail(btn,name,posts,index){
+    if (!posts.length){
+      btn.textContent = "画像なし";
+      btn.setAttribute("aria-label","一般向け画像なし");
+      return;
+    }
+    var img = new Image();
+    img.alt = "";
+    img.referrerPolicy = "no-referrer";
+    img.onerror = function(){ btn.textContent = "拡大"; };
+    img.src = posts[index].preview_file_url;
+    btn.replaceChildren(img);
+    btn.disabled = false;
+    btn.onclick = function(){ showGallery(name,posts,index); };
+  }
+  function pump(){
+    if (busy || !pending.size) return;
+    busy = true;
+    setTimeout(function(){
+      busy = false;
+      if (viewer.open || !$("sheet").hidden || document.hidden) return;
+      var btn = pending.values().next().value;
+      if (!btn) return;
+      pending.delete(btn);
+      if (!btn.isConnected || !btn.getClientRects().length) return pump();
+      var name = btn.dataset.name;
+      busy = true;
+      postsFor(name).then(function(posts){
+        observer.unobserve(btn);
+        thumbnail(btn,name,posts,0);
+      }).catch(function(err){
+        if (err.status === 429){
+          btn.textContent = "待機中";
+          if (btn.isConnected) pending.add(btn);
+        } else {
+          observer.unobserve(btn);
+          btn.textContent = "再試行";
+          btn.disabled = false;
+          btn.setAttribute("aria-label",name+" の画像を再取得");
+          btn.onclick = function(){
+            btn.disabled = true;
+            btn.textContent = "…";
+            observer.observe(btn);
+          };
+        }
+      }).finally(function(){ busy = false; pump(); });
+    },Math.max(420,pauseUntil-Date.now()));
+  }
+  document.addEventListener("visibilitychange",pump);
+  var observer = new IntersectionObserver(function(entries){
+    entries.forEach(function(entry){
+      var btn = entry.target;
+      if (!entry.isIntersecting || !btn.isConnected) pending.delete(btn);
+      else if (cache.has(btn.dataset.name)){
+        postsFor(btn.dataset.name).then(function(posts){
+          observer.unobserve(btn);
+          thumbnail(btn,btn.dataset.name,posts,0);
+        }).catch(function(){ if (btn.isConnected){ pending.add(btn); pump(); } });
+      } else pending.add(btn);
+    });
+    pump();
+  });
+
+  var viewer = $("viewer"), stage = $("photo-stage"), gallery = [], photoIndex = 0;
+  function showGallery(name,posts,index){
+    gallery = posts;
+    $("photo-title").textContent = nameOut(name);
+    if (!viewer.open) viewer.showModal();
+    displayPhoto(index);
+  }
+  function zoomPhoto(zoom){
+    stage.classList.toggle("zoom",zoom);
+    $("photo-zoom").textContent = zoom ? "全体" : "2倍";
+    stage.scrollLeft = (stage.scrollWidth-stage.clientWidth)/2;
+    stage.scrollTop = (stage.scrollHeight-stage.clientHeight)/2;
+  }
+  function displayPhoto(index){
+    var post = gallery[index];
+    if (!post) return;
+    photoIndex = index;
+    $("photo-count").textContent = (index+1)+"/"+gallery.length;
+    $("photo-prev").disabled = !index;
+    $("photo-next").disabled = index === gallery.length-1;
+    $("photo-source").href = API+"/posts/"+post.id;
+    var status = $("photo-status"), img = new Image();
+    img.alt = $("photo-title").textContent + " #" + post.id;
+    img.referrerPolicy = "no-referrer";
+    stage.replaceChildren(img);
+    zoomPhoto(false);
+    status.textContent = "読み込み中…";
+    var large = /^https:\/\/cdn\.donmai\.us\/.*\.(jpg|jpeg|png|webp|gif|avif)$/i.test(post.large_file_url);
+    img.onload = function(){
+      if (stage.contains(img)) status.textContent = large ? "" : "プレビュー画質で表示中";
+    };
+    img.onerror = function(){
+      if (!stage.contains(img)) return;
+      if (large){ large = false; img.src = post.preview_file_url; }
+      else status.textContent = "画像を読み込めませんでした。";
+    };
+    img.src = large ? post.large_file_url : post.preview_file_url;
+  }
+  $("photo-close").onclick = function(){ viewer.close(); };
+  viewer.onclose = function(){ stage.replaceChildren(); gallery = []; pump(); };
+  $("photo-prev").onclick = function(){ displayPhoto(photoIndex-1); };
+  $("photo-next").onclick = function(){ displayPhoto(photoIndex+1); };
+  $("photo-zoom").onclick = stage.onclick = function(){ zoomPhoto(!stage.classList.contains("zoom")); };
+  viewer.onkeydown = function(e){
+    if (e.key === "ArrowLeft") displayPhoto(photoIndex-1);
+    if (e.key === "ArrowRight") displayPhoto(photoIndex+1);
+  };
+
   sampleLoad.addEventListener("click",function(){
-    var my = sheetSeq;
+    var my = sheetSeq, name = current.name;
     sampleLoad.disabled = true;
     sampleMsg.textContent = "読み込み中…";
-    getJSON("/posts.json?tags=" + encodeURIComponent(current.name + " rating:g") + "&limit=3&only=id,rating,preview_file_url")
-      .then(function(posts){
-        if (my !== sheetSeq) return;
-        posts.slice(0,3).forEach(function(post){
-          if (post.rating !== "g" || !Number.isInteger(post.id) || !/^https:\/\/cdn\.donmai\.us\//.test(post.preview_file_url)) return;
-          var link = document.createElement("a"), img = document.createElement("img");
-          link.href = API + "/posts/" + post.id;
-          link.target = "_blank";
-          link.rel = "noopener noreferrer";
-          img.alt = current.name + " の投稿 " + post.id;
-          img.referrerPolicy = "no-referrer";
-          img.onerror = function(){ link.textContent = "投稿を開く ↗"; };
-          img.src = post.preview_file_url;
-          link.appendChild(img);
-          samples.appendChild(link);
-        });
-        sampleLoad.hidden = true;
-        sampleMsg.textContent = samples.children.length ? "一般向けサンプル · タップでDanbooruを開く ↗" : "一般向けのサンプルがありません。";
-      }).catch(function(err){
-        if (my !== sheetSeq) return;
-        sampleLoad.disabled = false;
-        sampleMsg.textContent = err.status === 429 ? "しばらく待ってからお試しください。" : "画像を取得できませんでした。再度お試しください。";
+    postsFor(name).then(function(posts){
+      if (my !== sheetSeq) return;
+      posts.forEach(function(post,i){
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.setAttribute("aria-label","サンプル "+(i+1)+" を拡大");
+        thumbnail(btn,name,posts,i);
+        samples.appendChild(btn);
       });
+      sampleLoad.hidden = true;
+      sampleMsg.textContent = posts.length ? "一般向けサンプル · タップで拡大" : "一般向けのサンプルがありません。";
+    }).catch(function(err){
+      if (my !== sheetSeq) return;
+      sampleLoad.disabled = false;
+      sampleMsg.textContent = err.status === 429 ? "しばらく待ってからお試しください。" : "画像を取得できませんでした。再度お試しください。";
+    });
   });
   function openSheet(name, info){
     samples.replaceChildren();
@@ -1398,10 +1563,10 @@ body:not(.v-search) .chips{display:none}
     var l = e.target.closest("a[data-tag]"); if(!l) return;
     e.preventDefault(); openSheet(l.dataset.tag, null);
   });
-  function closeSheet(){ $("scrim").hidden = $("sheet").hidden = true; document.body.style.overflow=""; sheetSeq++; }
+  function closeSheet(){ $("scrim").hidden = $("sheet").hidden = true; document.body.style.overflow=""; sheetSeq++; pump(); }
   $("s-close").addEventListener("click", closeSheet);
   $("scrim").addEventListener("click", closeSheet);
-  document.addEventListener("keydown", function(e){ if (e.key==="Escape" && !$("sheet").hidden) closeSheet(); });
+  document.addEventListener("keydown", function(e){ if (e.key==="Escape" && !viewer.open && !$("sheet").hidden) closeSheet(); });
 
   setView("edit"); renderAll(); renderSaved(); lookupCategories();
   window.addEventListener("resize", measureTray);
