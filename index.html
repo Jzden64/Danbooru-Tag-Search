@@ -88,16 +88,16 @@ main{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px
 .result-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
 .result-head .status{margin:0}
 #sort{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px;min-height:40px;font:inherit;font-size:13px}
-#quick{margin-top:14px}
-#quick .sec-head{gap:2px;margin-bottom:6px}
-#quick .seg button{min-height:36px;padding:4px 8px}
-#quick-more{min-width:36px;min-height:36px;border:0;background:transparent;color:var(--accent);font-size:18px;cursor:pointer}
-@media(max-width:370px){#quick .seg button{padding:4px 5px}#quick-title{letter-spacing:0}}
-#quick-list,#samples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
-#quick-list button{border:1px solid var(--line);background:var(--field);color:var(--ink);border-radius:11px;min-height:49px;padding:4px 2px;font-size:13px;cursor:pointer}
-#quick-list small{display:block;font:11px var(--font-tag);color:var(--muted);overflow-wrap:anywhere}
-#quick-list [aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
-#quick-list [aria-pressed=true]::before{content:"✓ "}
+#browse{margin-top:14px;scroll-margin-top:128px}
+#browse .seg button{min-height:38px;padding-inline:14px}
+#browse form{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#browse input,#browse select{min-width:0;width:100%;background:var(--field);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:0 8px;height:42px;font-size:13px}
+#browse input{grid-column:1/-1;font-size:16px;padding-inline:12px}
+#browse .btn{min-height:42px}
+#browse-msg{margin:10px 0 0}
+#browse-list{margin-top:10px;box-shadow:none}
+#browse-pages{display:flex;align-items:center;justify-content:space-between;margin-top:10px;font-size:13px}
+#samples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
 #sample-box{margin-bottom:16px}
 #samples a{display:grid;place-items:center;background:var(--field);border-radius:10px;overflow:hidden;font-size:12px;aspect-ratio:1}
 #samples img{width:100%;height:100%;object-fit:contain;min-height:0}
@@ -378,16 +378,40 @@ body:not(.v-search) .chips{display:none}
           </div>
         </section>
       </div>
-      <section id="quick" class="panel sec" aria-labelledby="quick-title">
+      <section class="panel sec" id="browse" aria-labelledby="browse-title">
         <div class="sec-head">
-          <h2 id="quick-title">クイック追加</h2><button type="button" id="quick-more" aria-label="追加タグの表示切り替え" aria-controls="quick-list" aria-expanded="false">＋</button><span class="grow"></span>
-          <div class="seg" id="quick-tabs" role="group" aria-label="タグの種類">
-            <button type="button" aria-pressed="true">構図</button>
-            <button type="button" aria-pressed="false">表情</button>
-            <button type="button" aria-pressed="false">背景</button>
+          <h2 id="browse-title">詳細検索</h2><span class="grow"></span>
+          <div class="seg" role="group" aria-label="検索対象">
+            <button type="button" id="find-tags" aria-pressed="true">Tags</button>
+            <button type="button" id="find-artists" aria-pressed="false">Artists</button>
           </div>
         </div>
-        <div id="quick-list"></div>
+        <form id="browse-form" role="search" aria-label="Danbooru 詳細検索">
+          <input id="keyword" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="タグ名を入力（例：sky）" aria-label="検索語">
+          <select id="match" aria-label="一致条件">
+            <option value="part">部分一致</option><option value="prefix">前方一致</option>
+            <option value="suffix">後方一致</option><option value="exact">完全一致</option>
+          </select>
+          <select id="tag-category" aria-label="タグのカテゴリ">
+            <option value="">全カテゴリ</option><option value="0">一般</option><option value="4">キャラ</option>
+            <option value="3">作品</option><option value="1">絵師</option><option value="5">メタ</option>
+          </select>
+          <select id="artist-scope" aria-label="絵師名の範囲" hidden>
+            <option value="any_name_matches">別名・団体も含む</option><option value="name_like">登録名のみ</option>
+          </select>
+          <select id="browse-order" aria-label="並び順">
+            <option value="count">投稿数が多い順</option><option value="name">名前 A → Z</option>
+            <option value="date">新着順</option><option value="updated_at" hidden>更新順</option>
+          </select>
+          <button class="btn btn-primary" id="browse-submit">検索</button>
+        </form>
+        <p id="browse-msg" class="status" role="status">空欄で検索すると全タグが対象になります。</p>
+        <ul id="browse-list" class="list" hidden></ul>
+        <div id="browse-pages" hidden>
+          <button class="btn btn-line" id="browse-prev" type="button">前へ</button>
+          <span id="browse-page"></span>
+          <button class="btn btn-line" id="browse-next" type="button">次へ</button>
+        </div>
       </section>
     </div>
 
@@ -691,8 +715,12 @@ body:not(.v-search) .chips{display:none}
   function isPicked(name){ return picked.some(function(p){ return p.type === "tag" && p.name === name; }); }
   function inTarget(name){ return !!target && target.options.some(function(o){ return o.type === "tag" && o.name === name; }); }
   function renderResults(){
-    list.hidden = !lastResults.length;
-    list.innerHTML = lastResults.map(function(r, i){
+    renderRows(list,lastResults);
+    renderRows($("browse-list"),browseRows);
+  }
+  function renderRows(container,rows){
+    container.hidden = !rows.length;
+    container.innerHTML = rows.map(function(r, i){
       var c = r.category in CAT ? r.category : 0;
       var alias = r.antecedent ? '<span class="alias">← ' + esc(r.antecedent) + '</span>' : "";
       var on = target ? inTarget(r.value) : isPicked(r.value);
@@ -709,46 +737,109 @@ body:not(.v-search) .chips{display:none}
   q.addEventListener("input", function(){ clearTimeout(timer); var v=q.value; timer=setTimeout(function(){ search(v); }, 260); });
   q.addEventListener("keydown", function(e){ if (e.key==="Enter"){ clearTimeout(timer); search(q.value); q.blur(); } });
   $("clear").addEventListener("click", function(){ goHome(homeView); });
-  list.addEventListener("click", function(e){
+  function resultClick(e){
+    var rows = this === list ? lastResults : browseRows;
     var add = e.target.closest("[data-add]");
-    if (add){ var r=lastResults[+add.dataset.add]; pick(r.value, r.category); return; }
+    if (add){
+      var r = rows[+add.dataset.add], top = this.getBoundingClientRect().top;
+      pick(r.value, r.category);
+      if (this === $("browse-list")) window.scrollBy(0,this.getBoundingClientRect().top-top);
+      return;
+    }
     var row = e.target.closest("[data-i]");
-    if (row){ var t=lastResults[+row.dataset.i]; openSheet(t.value, {category:t.category, post_count:t.post_count}); }
-  });
+    if (row){ var t=rows[+row.dataset.i]; openSheet(t.value, {category:t.category, post_count:t.post_count}); }
+  }
+  list.addEventListener("click",resultClick);
+  $("browse-list").addEventListener("click",resultClick);
+
+  /* Danbooru directory search. Sort before pagination on the server. */
+  var artists = false, browseRows = [], browsePage = 1, browseSeq = 0;
+  var keyword = $("keyword"), match = $("match"), order = $("browse-order"), msg = $("browse-msg");
+  var criteria = [{term:"",match:"part",order:"count"},{term:"",match:"part",order:"count"}];
+
+  function resetBrowse(){
+    browseSeq++;
+    browseRows = [];
+    browsePage = 1;
+    renderRows($("browse-list"),browseRows);
+    $("browse-pages").hidden = true;
+    $("browse-submit").disabled = false;
+    msg.textContent = keyword.value.trim() ? "検索ボタンで結果を表示します。" :
+      "空欄で検索すると全" + (artists ? "絵師" : "タグ") + "が対象になります。";
+  }
+  function switchDirectory(next){
+    if (artists === next) return;
+    criteria[+artists] = {term:keyword.value,match:match.value,order:order.value};
+    artists = next;
+    $("find-tags").setAttribute("aria-pressed", !artists);
+    $("find-artists").setAttribute("aria-pressed", artists);
+    $("tag-category").hidden = artists;
+    $("artist-scope").hidden = !artists;
+    order.querySelector('[value="updated_at"]').hidden = !artists;
+    keyword.placeholder = artists ? "絵師名・別名を入力（例：sora）" : "タグ名を入力（例：sky）";
+    var savedQuery = criteria[+artists];
+    keyword.value = savedQuery.term;
+    match.value = savedQuery.match;
+    order.value = savedQuery.order;
+    resetBrowse();
+  }
+  $("find-tags").onclick = function(){ switchDirectory(false); };
+  $("find-artists").onclick = function(){ switchDirectory(true); };
+  keyword.oninput = resetBrowse;
+  $("browse-form").onchange = function(e){
+    if (e.target.tagName === "SELECT"){
+      if (browseRows.length || $("browse-submit").disabled) browse(1);
+      else resetBrowse();
+    }
+  };
+  $("browse-form").onsubmit = function(e){ e.preventDefault(); keyword.blur(); browse(1); };
+  $("browse-prev").onclick = function(){ browse(browsePage-1); };
+  $("browse-next").onclick = function(){ browse(browsePage+1); };
+
+  function browse(page){
+    var id = ++browseSeq;
+    var term = keyword.value.trim().toLowerCase().replace(/\s+/g,"_").replace(/\*/g,"");
+    var params = new URLSearchParams({limit:20,page:page});
+    if (term){
+      var pattern = {part:"*"+term+"*",prefix:term+"*",suffix:"*"+term,exact:term};
+      var field = artists ? $("artist-scope").value : "name_matches";
+      params.set("search["+field+"]",pattern[match.value]);
+    }
+    if (!artists && $("tag-category").value) params.set("search[category]",$("tag-category").value);
+    params.set("search[order]",artists && order.value === "count" ? "post_count" : order.value);
+    params.set("only",artists ? "name,other_names,tag[post_count]" : "name,category,post_count");
+    browseRows = [];
+    renderRows($("browse-list"),browseRows);
+    $("browse-pages").hidden = true;
+    $("browse-submit").disabled = true;
+    msg.textContent = "検索中…";
+    $("browse").scrollIntoView({block:"start"});
+    getJSON((artists ? "/artists.json?" : "/tags.json?")+params).then(function(rows){
+      if (id !== browseSeq) return;
+      browsePage = page;
+      browseRows = rows.map(function(r){
+        var aliases = (r.other_names || []).slice(0,3);
+        return {value:r.name, category:artists ? 1 : r.category,
+          post_count:artists ? (r.tag && r.tag.post_count) : r.post_count,
+          antecedent:aliases.join(" / ")};
+      });
+      renderRows($("browse-list"),browseRows);
+      msg.textContent = rows.length ? "名前で詳細を表示 · ＋で追加" :
+        page > 1 ? "これ以上の結果はありません。" : "該当する名前がありません。条件を変えてお試しください。";
+      $("browse-page").textContent = page + " ページ目";
+      $("browse-prev").disabled = page === 1;
+      $("browse-next").disabled = rows.length < 20;
+      $("browse-pages").hidden = page === 1 && rows.length < 20;
+      $("browse-submit").disabled = false;
+    }).catch(function(err){
+      if (id !== browseSeq) return;
+      $("browse-submit").disabled = false;
+      msg.textContent = err.status === 429 ? "しばらく待ってから検索してください。" : "検索できませんでした。条件や通信状態を確認してください。";
+    });
+  }
 
   /* ---------- adding & removing ---------- */
   function newTag(name, c){ return {type:"tag", name:name, category:c, w:1, pre:"", post:""}; }
-  var quickTags = {
-    "構図":[["全身","full_body"],["上半身","upper_body"],["アップ","close-up"],["カメラ目線","looking_at_viewer"],["横顔","profile"],["後ろ姿","from_behind"],["俯瞰","from_above"],["あおり","from_below"],["斜め構図","dutch_angle"]],
-    "表情":[["笑顔","smile"],["満面の笑み","grin"],["赤面","blush"],["ウインク","one_eye_closed"],["閉じた目","closed_eyes"],["驚き","surprised"],["涙","tears"],["真剣","serious"],["無表情","expressionless"]],
-    "背景":[["青空","blue_sky"],["夕焼け","sunset"],["星空","starry_sky"],["海","ocean"],["森","forest"],["街並み","cityscape"],["室内","indoors"],["白背景","white_background"],["シンプル","simple_background"]]
-  };
-  var quickExpanded = false;
-  $("quick-more").addEventListener("click",function(){
-    quickExpanded = !quickExpanded;
-    this.textContent = quickExpanded ? "−" : "＋";
-    this.setAttribute("aria-expanded",quickExpanded);
-    renderQuick();
-  });
-  function renderQuick(){
-    $("quick").hidden = selectMode;
-    var key = $("quick-tabs").querySelector('[aria-pressed="true"]').textContent;
-    $("quick-title").textContent = target ? "候補に追加" : "クイック追加";
-    $("quick-list").innerHTML = quickTags[key].slice(0, quickExpanded ? 9 : 6).map(function(pair){
-      var name = pair[1], on = target ? inTarget(name) : isPicked(name);
-      return '<button type="button" data-quick="'+name+'" aria-pressed="'+on+'">'+pair[0]+'<small>'+nameOut(name)+'</small></button>';
-    }).join("");
-  }
-  $("quick-tabs").addEventListener("click",function(e){
-    var tab = e.target.closest("button");
-    if (!tab) return;
-    Array.from(this.children).forEach(function(b){ b.setAttribute("aria-pressed",b === tab); });
-    renderQuick();
-  });
-  $("quick-list").addEventListener("click",function(e){
-    var b = e.target.closest("button");
-    if (b) pick(b.dataset.quick,0);
-  });
   function pick(name, category){
     var c = category in CAT ? category : 0;
     if (target){
@@ -862,7 +953,7 @@ body:not(.v-search) .chips{display:none}
       return '<li class="fl" data-idx="'+i+'"><button class="'+cls+'" type="button" data-t="'+i+'" aria-pressed="'+(selectMode ? checked.has(p) : !!(sel && sel.it === p))+'">'+wBadge(p.w)+'<span class="nm">'+tagLabel(p)+'</span></button></li>';
     }).join("");
     var tagCount = picked.filter(function(p){ return p.type === "tag"; }).length;
-    renderQuick();
+    $("browse").hidden = selectMode;
     flow.hidden = !picked.length;
     $("flow-empty").hidden = !!picked.length;
     $("flow-note").hidden = !picked.length || selectMode;
