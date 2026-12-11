@@ -117,6 +117,12 @@ html:has(#viewer[open]){overflow:hidden}
 #photo-stage.zoom img{width:200%;height:200%;cursor:zoom-out}
 #photo-status{font-size:12px;color:#c6ccff;text-align:center}
 #samples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+#image-test{margin-bottom:14px}
+#test-output div,.test-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#test-output div{border-top:1px solid var(--line);padding:8px 0;font-size:13px}
+#test-output span{margin-left:auto;color:var(--muted)}
+#test-output img{width:40px;height:40px;object-fit:contain;border-radius:6px;background:var(--field)}
+.test-actions{margin-top:12px}
 #sample-box{margin-bottom:16px}
 #samples button{width:100%;padding:0;border:0;cursor:zoom-in;color:var(--muted);display:grid;place-items:center;background:var(--field);border-radius:10px;overflow:hidden;font-size:12px;aspect-ratio:1}
 #samples img{width:100%;height:100%;object-fit:contain;min-height:0}
@@ -335,6 +341,17 @@ body:not(.v-search) .chips{display:none}
 
 <main>
   <div class="wrap">
+    <section id="image-test" class="panel sec" hidden>
+      <div class="sec-head"><h2>画像の接続テスト</h2><span class="grow"></span>
+        <button type="button" class="btn btn-line" id="test-close">閉じる</button>
+      </div>
+      <div id="test-output" role="status"></div>
+      <p id="test-summary" class="note"></p>
+      <div class="test-actions">
+        <a id="test-link" class="btn btn-line" target="_blank" rel="noopener" hidden>画像を直接開く ↗</a>
+        <button id="test-repeat" class="btn btn-primary" type="button">再テスト</button>
+      </div>
+    </section>
     <!-- Search results -->
     <div id="v-search" hidden>
       <div class="legend" aria-label="色の意味">
@@ -1358,7 +1375,8 @@ body:not(.v-search) .chips{display:none}
     })));
   }
   // Some browsers can fetch CDN data even when embedding a remote image fails.
-  var useBlob = false;
+  var imageMode = load("dtd.imageMode","origin");
+  var useBlob = imageMode === "blob";
   function displaySource(img,src){
     return new Promise(function(resolve){
       var timer = setTimeout(function(){ finish(false); },10000);
@@ -1397,6 +1415,11 @@ body:not(.v-search) .chips{display:none}
       var url = urls[i];
       if (!useBlob && await displaySource(img,url)) return done(url);
       if (!img.isConnected) return;
+      if (!useBlob && i === 0){
+        img.referrerPolicy = img.referrerPolicy === "origin" ? "no-referrer" : "origin";
+        if (await displaySource(img,url)) return done(url);
+      }
+      if (!img.isConnected) return;
       if (i === 0 || useBlob){
         reason = await fetchImage(img,url);
         if (!img.isConnected) return;
@@ -1407,6 +1430,59 @@ body:not(.v-search) .chips{display:none}
     }
     if (img.isConnected) done(null,reason);
   }
+  async function checkImages(){
+    var output = $("test-output"), message = $("test-summary"), link = $("test-link");
+    $("image-test").hidden = false;
+    $("test-repeat").disabled = true;
+    output.replaceChildren();
+    link.hidden = true;
+    message.textContent = "一般向けの風景画像で確認しています…";
+    function row(label){
+      var line = document.createElement("div"), result = document.createElement("span");
+      line.textContent = label;
+      result.textContent = "確認中…";
+      line.appendChild(result);
+      output.appendChild(line);
+      return result;
+    }
+    var api = row("投稿情報");
+    try{
+      var posts = await postsFor("blue_sky");
+      if (!posts.length) throw new Error("empty");
+      api.textContent = "成功";
+      var url = imageURLs(posts[0],false)[0];
+      link.href = url;
+      link.hidden = false;
+      var tests = [["origin","通常表示"],["private","参照元なし"],["blob","画像データ取得"]];
+      var results = await Promise.all(tests.map(async function(test){
+        var status = row(test[1]), img = new Image();
+        img.alt = "";
+        status.before(img);
+        img.referrerPolicy = test[0] === "private" ? "no-referrer" : "origin";
+        var checkURL = new URL(url);
+        checkURL.searchParams.set("test",test[0]+"-"+Date.now());
+        var error = test[0] === "blob" ? await fetchImage(img,checkURL.href) :
+          (await displaySource(img,checkURL.href) ? "" : "表示失敗");
+        status.textContent = error || "成功";
+        return !error;
+      }));
+      var index = results.indexOf(true);
+      if (index < 0){
+        message.textContent = "「画像を直接開く」で配信元の応答を確認できます。表示されない場合は、このテスト結果と直接開いたときの表示をお知らせください。";
+      } else {
+        imageMode = tests[index][0];
+        useBlob = imageMode === "blob";
+        store("dtd.imageMode",imageMode);
+        message.textContent = "「"+tests[index][1]+"」を適用しました。閉じて検索をお試しください。";
+        renderResults();
+      }
+    }catch(err){
+      api.textContent = err.status ? "HTTP "+err.status : err.message === "empty" ? "画像なし" : "取得失敗";
+      message.textContent = "テスト用の投稿情報を取得できませんでした。";
+    }finally{ $("test-repeat").disabled = false; }
+  }
+  $("test-close").onclick = function(){ $("image-test").hidden = true; };
+  $("test-repeat").onclick = function(){ cache.delete("blue_sky"); checkImages(); };
   function postsFor(name){
     if (cache.has(name)) return cache.get(name);
     if (Date.now() < pauseUntil) return Promise.reject({status:429});
@@ -1436,7 +1512,7 @@ body:not(.v-search) .chips{display:none}
     }
     var img = new Image();
     img.alt = "";
-    img.referrerPolicy = "no-referrer";
+    img.referrerPolicy = imageMode === "private" ? "no-referrer" : "origin";
     btn.replaceChildren(img);
     btn.disabled = false;
     btn.onclick = function(){ showGallery(name,posts,index); };
@@ -1448,7 +1524,9 @@ body:not(.v-search) .chips{display:none}
         return;
       }
       btn.textContent = "再読込";
-      if (btn.title && !samples.contains(btn)) toast("画像の再読込に失敗しました（"+reason+"）");
+      if (btn.title && !samples.contains(btn)) toast("再読込失敗（"+reason+"）","接続テスト",function(){
+        checkImages(); window.scrollTo(0,0);
+      });
       btn.title = reason;
       btn.setAttribute("aria-label",name+" の画像を再読込");
       btn.onclick = function(){
@@ -1529,7 +1607,7 @@ body:not(.v-search) .chips{display:none}
     $("photo-source").href = API+"/posts/"+post.id;
     var status = $("photo-status"), img = new Image();
     img.alt = $("photo-title").textContent + " #" + post.id;
-    img.referrerPolicy = "no-referrer";
+    img.referrerPolicy = imageMode === "private" ? "no-referrer" : "origin";
     stage.replaceChildren(img);
     zoomPhoto(false);
     status.textContent = "読み込み中…";
@@ -1650,6 +1728,7 @@ body:not(.v-search) .chips{display:none}
   document.addEventListener("keydown", function(e){ if (e.key==="Escape" && !viewer.open && !$("sheet").hidden) closeSheet(); });
 
   setView("edit"); renderAll(); renderSaved(); lookupCategories();
+  if (new URLSearchParams(location.search).has("imageTest")) checkImages();
   window.addEventListener("resize", measureTray);
 })();
 </script>
