@@ -394,7 +394,7 @@ body:not(.v-search) .chips{display:none}
           </select>
           <select id="tag-category" aria-label="タグのカテゴリ">
             <option value="">全カテゴリ</option><option value="0">一般</option><option value="4">キャラ</option>
-            <option value="3">作品</option><option value="1">絵師</option><option value="5">メタ</option>
+            <option value="3">作品</option><option value="5">メタ</option>
           </select>
           <select id="artist-scope" aria-label="絵師名の範囲" hidden>
             <option value="any_name_matches">別名・団体も含む</option><option value="name_like">登録名のみ</option>
@@ -805,7 +805,7 @@ body:not(.v-search) .chips{display:none}
       var field = artists ? $("artist-scope").value : "name_matches";
       params.set("search["+field+"]",pattern[match.value]);
     }
-    if (!artists && $("tag-category").value) params.set("search[category]",$("tag-category").value);
+    if (!artists) params.set("search[category]",$("tag-category").value || "0,3,4,5");
     params.set("search[order]",artists && order.value === "count" ? "post_count" : order.value);
     params.set("only",artists ? "name,other_names,tag[post_count]" : "name,category,post_count");
     browseRows = [];
