@@ -85,6 +85,23 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 
 /* ---------- Main ---------- */
 main{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:12px calc(var(--tray-h,72px) + 26px)}
+.result-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.result-head .status{margin:0}
+#sort{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px;min-height:40px;font:inherit;font-size:13px}
+#quick{margin-top:14px}
+#quick .sec-head{gap:2px;margin-bottom:6px}
+#quick .seg button{min-height:36px;padding:4px 8px}
+#quick-more{min-width:36px;min-height:36px;border:0;background:transparent;color:var(--accent);font-size:18px;cursor:pointer}
+@media(max-width:370px){#quick .seg button{padding:4px 5px}#quick-title{letter-spacing:0}}
+#quick-list,#samples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+#quick-list button{border:1px solid var(--line);background:var(--field);color:var(--ink);border-radius:11px;min-height:49px;padding:4px 2px;font-size:13px;cursor:pointer}
+#quick-list small{display:block;font:11px var(--font-tag);color:var(--muted);overflow-wrap:anywhere}
+#quick-list [aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+#quick-list [aria-pressed=true]::before{content:"✓ "}
+#sample-box{margin-bottom:16px}
+#samples a{display:grid;place-items:center;background:var(--field);border-radius:10px;overflow:hidden;font-size:12px;aspect-ratio:1}
+#samples img{width:100%;height:100%;object-fit:contain;min-height:0}
+#sample-msg{font-size:12px;color:var(--muted);margin:6px 0}
 .status{color:var(--muted);font-size:12.5px;margin:0 2px 10px}
 .status.err{color:var(--danger)}
 .legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--muted);margin:0 2px 8px}
@@ -304,7 +321,16 @@ body:not(.v-search) .chips{display:none}
       <div class="legend" aria-label="色の意味">
         <span class="cat k0">一般</span><span class="cat k4">キャラ</span><span class="cat k3">作品</span><span class="cat k1">絵師</span><span class="cat k5">メタ</span>
       </div>
-      <p class="status" id="status"></p>
+      <div class="result-head">
+        <p class="status" id="status" role="status"></p>
+        <select id="sort" aria-label="検索候補の並べ替え">
+          <option value="popular">投稿数が多い順</option>
+          <option value="rare">投稿数が少ない順</option>
+          <option value="name">タグ名 A → Z</option>
+          <option value="category">カテゴリ順</option>
+          <option value="original">Danbooru順</option>
+        </select>
+      </div>
       <ul class="list" id="list" hidden></ul>
     </div>
 
@@ -352,6 +378,17 @@ body:not(.v-search) .chips{display:none}
           </div>
         </section>
       </div>
+      <section id="quick" class="panel sec" aria-labelledby="quick-title">
+        <div class="sec-head">
+          <h2 id="quick-title">クイック追加</h2><button type="button" id="quick-more" aria-label="追加タグの表示切り替え" aria-controls="quick-list" aria-expanded="false">＋</button><span class="grow"></span>
+          <div class="seg" id="quick-tabs" role="group" aria-label="タグの種類">
+            <button type="button" aria-pressed="true">構図</button>
+            <button type="button" aria-pressed="false">表情</button>
+            <button type="button" aria-pressed="false">背景</button>
+          </div>
+        </div>
+        <div id="quick-list"></div>
+      </section>
     </div>
 
     <!-- Saved -->
@@ -407,6 +444,11 @@ body:not(.v-search) .chips{display:none}
   </div>
   <div class="sheet-body">
     <div class="sheet-actions" id="s-actions"></div>
+    <div id="sample-box">
+      <button class="btn btn-line" type="button" id="sample-load" aria-controls="samples">サンプルを見る（一般向け）</button>
+      <div id="sample-msg" role="status"></div>
+      <div id="samples"></div>
+    </div>
     <div id="s-names-wrap" hidden><p class="label">ほかの呼び名</p><div class="names" id="s-names"></div></div>
     <p class="label">説明</p>
     <div class="wiki" id="s-wiki"></div>
@@ -581,7 +623,7 @@ body:not(.v-search) .chips{display:none}
     $("tab-saved").setAttribute("aria-selected", v === "saved");
     renderCtx();
   }
-  function goHome(v){ q.value = ""; $("clear").hidden = true; seq++; list.innerHTML = ""; list.hidden = true; statusEl.textContent = ""; homeView = v; setView(v); syncEditor(); }
+  function goHome(v){ clearTimeout(timer); lastResults = []; q.value = ""; $("clear").hidden = true; seq++; list.innerHTML = ""; list.hidden = true; statusEl.textContent = ""; homeView = v; setView(v); syncEditor(); }
   $("tab-edit").addEventListener("click", function(){ if (view === "search") goHome("edit"); else { homeView = "edit"; setView("edit"); } });
   $("tab-saved").addEventListener("click", function(){ if (view === "search") goHome("saved"); else { homeView = "saved"; setView("saved"); } });
   function setMode(m){
@@ -598,12 +640,36 @@ body:not(.v-search) .chips{display:none}
 
   /* ---------- search ---------- */
   var timer=null, seq=0, lastResults=[];
+  var sort = $("sort");
+  sort.value = load("dtd.sort", "popular");
+  if (!sort.value) sort.value = "popular";
+  function sortResults(){
+    var order = [0,4,3,1,5];
+    lastResults.sort(function(a,b){
+      var count = (b.post_count || 0) - (a.post_count || 0);
+      if (sort.value === "original") return a.rank - b.rank;
+      if (sort.value === "name") return a.value.localeCompare(b.value,"en");
+      if (sort.value === "rare") return -count || a.rank - b.rank;
+      if (sort.value === "category"){
+        var group = order.indexOf(a.category) - order.indexOf(b.category);
+        if (group) return group;
+      }
+      return count || a.rank - b.rank;
+    });
+    renderResults();
+  }
+  sort.addEventListener("change",function(){
+    store("dtd.sort",sort.value);
+    sortResults();
+  });
   function search(text){
     var term = text.trim();
     $("clear").hidden = !term;
     if (!term){ goHome(homeView); return; }
     if (view !== "search") homeView = view;
     setView("search");
+    lastResults = [];
+    renderResults();
     var my = ++seq;
     statusEl.className="status"; statusEl.textContent="検索中…";
     var query = /[^\x00-\x7F]/.test(term) ? term : term.toLowerCase().replace(/\s+/g,"_");
@@ -611,8 +677,9 @@ body:not(.v-search) .chips{display:none}
       .then(function(rows){
         if (my !== seq) return;
         lastResults = (rows||[]).filter(function(r){ return r && r.value && /^tag/.test(r.type||"tag"); });
-        renderResults();
-        statusEl.textContent = lastResults.length ? lastResults.length + "件・投稿数の多い順" : "見つかりませんでした。綴りを変えるか、* を付けて試してください（例: blue*）";
+        lastResults.forEach(function(row,i){ row.rank = i; });
+        sortResults();
+        statusEl.textContent = lastResults.length ? "候補 " + lastResults.length + "件" : "見つかりませんでした。綴りを変えるか、* を付けて試してください（例: blue*）";
       })
       .catch(function(err){
         if (my !== seq) return;
@@ -651,6 +718,37 @@ body:not(.v-search) .chips{display:none}
 
   /* ---------- adding & removing ---------- */
   function newTag(name, c){ return {type:"tag", name:name, category:c, w:1, pre:"", post:""}; }
+  var quickTags = {
+    "構図":[["全身","full_body"],["上半身","upper_body"],["アップ","close-up"],["カメラ目線","looking_at_viewer"],["横顔","profile"],["後ろ姿","from_behind"],["俯瞰","from_above"],["あおり","from_below"],["斜め構図","dutch_angle"]],
+    "表情":[["笑顔","smile"],["満面の笑み","grin"],["赤面","blush"],["ウインク","one_eye_closed"],["閉じた目","closed_eyes"],["驚き","surprised"],["涙","tears"],["真剣","serious"],["無表情","expressionless"]],
+    "背景":[["青空","blue_sky"],["夕焼け","sunset"],["星空","starry_sky"],["海","ocean"],["森","forest"],["街並み","cityscape"],["室内","indoors"],["白背景","white_background"],["シンプル","simple_background"]]
+  };
+  var quickExpanded = false;
+  $("quick-more").addEventListener("click",function(){
+    quickExpanded = !quickExpanded;
+    this.textContent = quickExpanded ? "−" : "＋";
+    this.setAttribute("aria-expanded",quickExpanded);
+    renderQuick();
+  });
+  function renderQuick(){
+    $("quick").hidden = selectMode;
+    var key = $("quick-tabs").querySelector('[aria-pressed="true"]').textContent;
+    $("quick-title").textContent = target ? "候補に追加" : "クイック追加";
+    $("quick-list").innerHTML = quickTags[key].slice(0, quickExpanded ? 9 : 6).map(function(pair){
+      var name = pair[1], on = target ? inTarget(name) : isPicked(name);
+      return '<button type="button" data-quick="'+name+'" aria-pressed="'+on+'">'+pair[0]+'<small>'+nameOut(name)+'</small></button>';
+    }).join("");
+  }
+  $("quick-tabs").addEventListener("click",function(e){
+    var tab = e.target.closest("button");
+    if (!tab) return;
+    Array.from(this.children).forEach(function(b){ b.setAttribute("aria-pressed",b === tab); });
+    renderQuick();
+  });
+  $("quick-list").addEventListener("click",function(e){
+    var b = e.target.closest("button");
+    if (b) pick(b.dataset.quick,0);
+  });
   function pick(name, category){
     var c = category in CAT ? category : 0;
     if (target){
@@ -764,6 +862,7 @@ body:not(.v-search) .chips{display:none}
       return '<li class="fl" data-idx="'+i+'"><button class="'+cls+'" type="button" data-t="'+i+'" aria-pressed="'+(selectMode ? checked.has(p) : !!(sel && sel.it === p))+'">'+wBadge(p.w)+'<span class="nm">'+tagLabel(p)+'</span></button></li>';
     }).join("");
     var tagCount = picked.filter(function(p){ return p.type === "tag"; }).length;
+    renderQuick();
     flow.hidden = !picked.length;
     $("flow-empty").hidden = !!picked.length;
     $("flow-note").hidden = !picked.length || selectMode;
@@ -1109,7 +1208,39 @@ body:not(.v-search) .chips{display:none}
 
   /* ---------- detail sheet ---------- */
   var current = null, sheetSeq = 0;
+  var samples = $("samples"), sampleLoad = $("sample-load"), sampleMsg = $("sample-msg");
+  sampleLoad.addEventListener("click",function(){
+    var my = sheetSeq;
+    sampleLoad.disabled = true;
+    sampleMsg.textContent = "読み込み中…";
+    getJSON("/posts.json?tags=" + encodeURIComponent(current.name + " rating:g") + "&limit=3&only=id,rating,preview_file_url")
+      .then(function(posts){
+        if (my !== sheetSeq) return;
+        posts.slice(0,3).forEach(function(post){
+          if (post.rating !== "g" || !Number.isInteger(post.id) || !/^https:\/\/cdn\.donmai\.us\//.test(post.preview_file_url)) return;
+          var link = document.createElement("a"), img = document.createElement("img");
+          link.href = API + "/posts/" + post.id;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          img.alt = current.name + " の投稿 " + post.id;
+          img.referrerPolicy = "no-referrer";
+          img.onerror = function(){ link.textContent = "投稿を開く ↗"; };
+          img.src = post.preview_file_url;
+          link.appendChild(img);
+          samples.appendChild(link);
+        });
+        sampleLoad.hidden = true;
+        sampleMsg.textContent = samples.children.length ? "一般向けサンプル · タップでDanbooruを開く ↗" : "一般向けのサンプルがありません。";
+      }).catch(function(err){
+        if (my !== sheetSeq) return;
+        sampleLoad.disabled = false;
+        sampleMsg.textContent = err.status === 429 ? "しばらく待ってからお試しください。" : "画像を取得できませんでした。再度お試しください。";
+      });
+  });
   function openSheet(name, info){
+    samples.replaceChildren();
+    sampleMsg.textContent = "";
+    sampleLoad.hidden = sampleLoad.disabled = false;
     current = {name:name, category: info && info.category in CAT ? info.category : null, post_count: info ? info.post_count : null, exists: !!info};
     var my = ++sheetSeq;
     $("scrim").hidden = $("sheet").hidden = false;
