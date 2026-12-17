@@ -396,14 +396,18 @@ body:not(.v-search) .chips{display:none}
 .char-head,.char-actions{display:flex;align-items:center;gap:8px}
 .char-head strong{font-size:14px;flex-shrink:0}
 .char-title{font:12px var(--font-tag);color:var(--c-copyright);overflow-wrap:anywhere}
+.char-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:9px 0}
+.char-settings select{width:100%;min-width:0;border-radius:10px;color:var(--ink);background:var(--field);border:1px solid var(--line);height:40px;font-size:12px;padding-inline:5px}
+.char-grid .char-info{min-width:0;display:flex;flex-direction:column;gap:3px;text-align:left}
+.char-grid small{color:var(--muted);font:11px var(--font-body);font-variant-numeric:tabular-nums}
 .char-help{font-size:12px;line-height:1.55;color:var(--muted);margin:5px 0}
 .char-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr));gap:6px;max-height:min(33vh,260px);overflow:auto;padding:2px 1px;margin:8px 0}
 .char-grid button{border:1px solid var(--line);background:var(--field);color:var(--ink);border-radius:10px;min-height:44px;text-align:left;padding:7px;display:flex;align-items:center;gap:6px;cursor:pointer}
 .char-grid b{font:12px/1.45 var(--font-tag);overflow-wrap:anywhere}
-.char-grid span{width:16px;height:16px;border-radius:5px;border:1px solid var(--muted);flex:none;display:grid;place-items:center}
+.char-grid button > span:first-child{width:16px;height:16px;border-radius:5px;border:1px solid var(--muted);flex:none;display:grid;place-items:center}
 .char-grid [aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent)}
-.char-grid [aria-pressed=true] span,.char-grid :disabled span{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
-.char-grid [aria-pressed=true] span::before,.char-grid :disabled span::before{content:"✓";font:bold 12px system-ui}
+.char-grid [aria-pressed=true] span:first-child,.char-grid :disabled span:first-child{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.char-grid [aria-pressed=true] span:first-child::before,.char-grid :disabled span:first-child::before{content:"✓";font:bold 12px system-ui}
 .char-grid :disabled{opacity:.58;cursor:default}
 .char-grid :disabled b::after{content:" 追加済み";font:11px var(--font-body)}
 .char-actions .btn{min-height:42px;white-space:normal;padding:7px 10px;font-size:13px}
@@ -625,6 +629,18 @@ body:not(.v-search) .chips{display:none}
 </dialog>
 <template id="character-template">
   <div class="char-head"><strong>関連キャラ</strong><span class="char-title"></span></div>
+  <div class="char-settings">
+    <select class="char-mode" aria-label="キャラ候補の範囲">
+      <option value="wiki">作品所属のみ</option>
+      <option value="related">関連（共演含む）</option>
+    </select>
+    <select class="char-sort" aria-label="キャラの並び順">
+      <option value="most">投稿数が多い順</option>
+      <option value="least">投稿数が少ない順</option>
+      <option value="name">名前 A → Z</option>
+      <option value="source">取得順</option>
+    </select>
+  </div>
   <p class="char-help" role="status"></p>
   <button class="btn btn-line char-retry" type="button" hidden>再試行</button>
   <div class="char-grid" hidden></div>
@@ -913,28 +929,128 @@ body:not(.v-search) .chips{display:none}
       observer.observe(btn);
     });
   }
-  // Danbooru ranks co-occurring tags. Only offer active character tags.
+  // Wiki membership and co-occurrence are independent sources.
   var characterCache = new Map();
-  function characterNames(work){
-    if (characterCache.has(work)) return characterCache.get(work);
+  function cachedCharacters(key,read){
+    var cached = characterCache.get(key);
+    if (cached && Date.now() < cached.expires) return cached.request;
     var controller = new AbortController();
-    var timerId = setTimeout(function(){ controller.abort(); },12000);
-    var params = new URLSearchParams({query:work,category:"character",limit:50});
-    var request = getJSON("/related_tag.json?"+params,controller.signal).then(function(data){
-      if (!Array.isArray(data.related_tags)) throw new Error("Missing related tags");
-      var names = new Set();
-      data.related_tags.forEach(function(row){
-        var tag = row.tag;
-        if (tag && tag.category === 4 && !tag.is_deprecated && tag.post_count > 0 && tag.name) names.add(tag.name);
-      });
-      return Array.from(names);
-    }).catch(function(error){
-      characterCache.delete(work);
+    var timerId = setTimeout(function(){ controller.abort(); },30000);
+    var request = read(controller.signal).catch(function(error){
+      characterCache.delete(key);
       throw error;
     }).finally(function(){ clearTimeout(timerId); });
-    if (characterCache.size >= 24) characterCache.delete(characterCache.keys().next().value);
-    characterCache.set(work,request);
+    if (characterCache.size >= 32) characterCache.delete(characterCache.keys().next().value);
+    characterCache.set(key,{request:request,expires:Date.now()+600000});
     return request;
+  }
+  function wikiTitle(s){
+    return s.split(/[|#]/)[0].trim().toLowerCase().replace(/[\s_]+/g,"_");
+  }
+  function workWiki(name){
+    return cachedCharacters("wiki:"+name,async function(signal){
+      var rows = await getJSON("/wiki_pages.json?search[title]="+encodeURIComponent(name)+"&limit=1",signal);
+      return rows.find(function(row){ return !row.is_deleted && row.title === name; });
+    });
+  }
+  function relatedCharacters(work){
+    return cachedCharacters("related:"+work,async function(signal){
+      var params = new URLSearchParams({query:work,category:"character",limit:50});
+      var data = await getJSON("/related_tag.json?"+params,signal);
+      var tags = new Map();
+      data.related_tags.forEach(function(row){
+        var tag = row.tag;
+        if (activeCharacter(tag)) tags.set(tag.name,tag);
+      });
+      return Array.from(tags.values());
+    });
+  }
+  function activeCharacter(tag){
+    return tag && tag.category === 4 && !tag.is_deprecated && tag.post_count > 0 && tag.name;
+  }
+  var guestSection = /\b(?:crossovers?|cross-overs?|collabs?|collaborations?|guest(?:s| characters?)?|fan[- ]?made|unofficial|non[- ]?canon|visiting characters?|other franchises?)\b/i;
+  function castFromWiki(body,roster){
+    // Level 0 covers the full dedicated list, including sibling game/school headings.
+    var names = new Set(), castLevel = roster ? 0 : null, skipLevel = null;
+    body.split(/\r?\n/).forEach(function(line){
+      var heading = line.match(/^h([1-6])(?:#[^.]+)?\.\s*(.*)$/i);
+      if (heading){
+        var level = +heading[1], text = heading[2].replace(/_/g," ");
+        if (skipLevel !== null && level <= skipLevel) skipLevel = null;
+        if (castLevel !== null && level <= castLevel) castLevel = null;
+        if (skipLevel !== null) return;
+        if (guestSection.test(text) || /^(?:see also|related tags|external links|artists|references)\b/i.test(text)) skipLevel = level;
+        else if (castLevel === null && /\b(?:characters|cast|protagonists|antagonists|heroes|heroines|playable units|npcs)\b/i.test(text)) castLevel = level;
+        return;
+      }
+      if (castLevel === null || skipLevel !== null || guestSection.test(line.replace(/_/g," "))) return;
+      // Only take the listed character, never incidental links in the description.
+      var entry = line.match(/^\s*\*+\s*(?:!(?:post|asset)\s*#?\d+\s*:\s*)?(?:\[[bi]\])?\[\[([^\]]+)\]\]/i);
+      if (entry) names.add(wikiTitle(entry[1]));
+    });
+    return names;
+  }
+  function rosterTitle(work,body){
+    // A franchise-wide page is not evidence of membership in a particular spin-off.
+    var base = work.replace(/_\(series\)$/,"");
+    var titles = ["list_of_"+base+"_characters",base+"_characters","list_of_characters_in_"+base];
+    for (var link of body.matchAll(/\[\[([^\]]+)\]\]/g)){
+      var title = wikiTitle(link[1]);
+      if (titles.includes(title)) return title;
+    }
+    return null;
+  }
+  async function lookupBatches(names,resource,field,only,signal){
+    var rows = [], batch = [], length = 0;
+    async function append(){
+      var params = new URLSearchParams({limit:100,only:only});
+      params.set("search["+field+"]",batch.join(","));
+      var data = await getJSON("/"+resource+".json?"+params,signal);
+      rows.push.apply(rows,data);
+      batch = []; length = 0;
+    }
+    for (var name of names){
+      if (!name || name.includes(",") || name.length > 255) continue;
+      var size = encodeURIComponent(name).length + 4;
+      if (batch.length && (batch.length >= 100 || length+size > 3600)) await append();
+      batch.push(name); length += size;
+    }
+    if (batch.length) await append();
+    return rows;
+  }
+  async function confirmedByIntro(work,signal){
+    // If no roster exists, require an explicit affiliation in the character's introduction.
+    var candidates = await relatedCharacters(work);
+    var pages = await lookupBatches(candidates.map(function(t){ return t.name; }),
+      "wiki_pages","title_comma","title,body,is_deleted",signal);
+    var confirmed = new Set();
+    pages.forEach(function(page){
+      if (page.is_deleted || !page.body) return;
+      var intro = page.body.trim().split(/\r?\n/)[0].replace(/\[\/?[bi]\]/gi,"");
+      if (guestSection.test(intro)) return;
+      var link = intro.match(/\[\[([^\]]+)\]\]/);
+      if (!link || wikiTitle(link[1]) !== work) return;
+      var before = intro.slice(0,link.index);
+      if (/\b(?:character|protagonist|antagonist|heroine|npc|member|student|playable unit)\b[^.!?]{0,60}\b(?:from|in|of)\s+(?:the |game |series |manga |anime )*$/i.test(before) ||
+          /^\s*\[\[[^\]]+\]\]\s+(?:series )?(?:character|protagonist|antagonist)\b/i.test(intro)) confirmed.add(page.title);
+    });
+    return candidates.filter(function(tag){ return confirmed.has(tag.name); });
+  }
+  function wikiCharacters(work){
+    return cachedCharacters("cast:"+work,async function(signal){
+      var page = await workWiki(work);
+      var body = page && page.body || "";
+      var names = castFromWiki(body,false);
+      var roster = rosterTitle(work,body);
+      if (roster){
+        var listPage = await workWiki(roster);
+        if (listPage && listPage.body) castFromWiki(listPage.body,true).forEach(function(n){ names.add(n); });
+      }
+      if (!names.size) return confirmedByIntro(work,signal);
+      var tags = await lookupBatches(names,"tags","name_comma","name,category,post_count,is_deprecated",signal);
+      var byName = new Map(tags.filter(activeCharacter).map(function(t){ return [t.name,t]; }));
+      return Array.from(names).map(function(n){ return byName.get(n); }).filter(Boolean);
+    });
   }
 
   function characterPanel(id){
@@ -943,6 +1059,9 @@ body:not(.v-search) .chips{display:none}
     function part(cls){ return box.querySelector("."+cls); }
     var title = part("char-title"), help = part("char-help"), grid = part("char-grid");
     var all = part("char-all"), add = part("char-add"), retry = part("char-retry");
+    var source = part("char-mode"), sortBy = part("char-sort");
+    var tags = [], generation = 0;
+    var countFormat = new Intl.NumberFormat("ja-JP");
     function sync(){
       if (!work || !names.length) return;
       var existing = new Set(picked.filter(function(p){ return p.type === "tag"; }).map(function(p){ return p.name; }));
@@ -952,46 +1071,69 @@ body:not(.v-search) .chips{display:none}
         if (on) selected.delete(name); else available++;
         btn.disabled = on;
         btn.setAttribute("aria-pressed",selected.has(name));
-        btn.setAttribute("aria-label",nameOut(name)+(on ? " 追加済み" : ""));
-        if (btn.lastChild.textContent !== nameOut(name)) btn.lastChild.textContent = nameOut(name);
+        var label = btn.querySelector("b");
+        if (label.textContent !== nameOut(name)) label.textContent = nameOut(name);
+        btn.setAttribute("aria-label",nameOut(name)+" "+btn.querySelector("small").textContent+(on ? " 追加済み" : ""));
       });
       all.disabled = !available;
       all.textContent = available && selected.size === available ? "選択解除" : "全選択";
       add.disabled = !selected.size;
       add.textContent = !available ? "すべて追加済み" : selected.size ? selected.size+"件をプロンプトに追加" : "プロンプトに追加";
     }
-    function show(name){
-      if (work === name) return;
-      work = name;
-      box.hidden = !work;
-      names = [];
+    function draw(){
+      var rows = tags.slice();
+      function byName(a,b){ return a.name.localeCompare(b.name,"en"); }
+      if (sortBy.value === "name") rows.sort(byName);
+      else if (sortBy.value !== "source"){
+        var sign = sortBy.value === "least" ? 1 : -1;
+        rows.sort(function(a,b){ return sign*(a.post_count-b.post_count) || byName(a,b); });
+      }
+      names = rows.map(function(t){ return t.name; });
+      grid.innerHTML = rows.map(function(tag,i){
+        var count = countFormat.format(tag.post_count);
+        return '<button type="button" data-index="'+i+'"><span aria-hidden="true"></span><span class="char-info"><b></b><small>'+count+' 件</small></span></button>';
+      }).join("");
+      grid.scrollTop = 0;
+      sync();
+    }
+    function refresh(){
+      var id = ++generation, strict = source.value === "wiki";
+      names = []; tags = [];
       selected.clear();
       grid.replaceChildren();
-      if (!name) return;
-      title.textContent = nameOut(name);
-      help.textContent = "関連キャラを検索中…";
       retry.hidden = grid.hidden = part("char-actions").hidden = true;
-      characterNames(name).then(function(result){
-        if (work !== name) return;
-        names = result;
-        if (!names.length){
-          help.textContent = "この作品の関連キャラは見つかりませんでした。";
+      sortBy.disabled = true;
+      if (!work) return;
+      title.textContent = nameOut(work);
+      help.textContent = strict ? "Wikiで登場キャラを確認中…" : "関連キャラを検索中…";
+      var request = strict ? wikiCharacters(work) : relatedCharacters(work);
+      request.then(function(result){
+        if (generation !== id) return;
+        tags = result;
+        if (!tags.length){
+          help.textContent = strict ? "Wikiで所属を確認できませんでした。範囲を変更すると関連キャラを検索できます。" : "関連キャラは見つかりませんでした。";
           return;
         }
-        help.textContent = "候補 "+names.length+"件 · 共演や別バージョンも含みます";
-        grid.innerHTML = names.map(function(_,i){
-          return '<button type="button" data-index="'+i+'"><span aria-hidden="true"></span><b></b></button>';
-        }).join("");
-        grid.scrollTop = 0;
-        grid.hidden = part("char-actions").hidden = false;
-        sync();
+        help.textContent = (strict ? "Wikiで確認 " : "共演などを含む ")+tags.length+"件 · 投稿数はタグ全体の件数";
+        grid.hidden = part("char-actions").hidden = sortBy.disabled = false;
+        draw();
       }).catch(function(err){
-        if (work !== name) return;
+        if (generation !== id) return;
         help.textContent = err.status === 429 ? "混み合っています。少し待ってからお試しください。" : "キャラ候補を取得できませんでした。";
         retry.hidden = false;
       });
     }
-    retry.onclick = function(){ var name = work; work = null; show(name); };
+    function show(name){
+      if (work === name) return;
+      work = name;
+      box.hidden = !work;
+      source.value = "wiki";
+      sortBy.value = load("dtd.charSort","most");
+      if (!sortBy.value) sortBy.value = "most";
+      refresh();
+    }
+    source.onchange = retry.onclick = refresh;
+    sortBy.onchange = function(){ store("dtd.charSort",sortBy.value); draw(); };
     grid.onclick = function(e){
       var btn = e.target.closest("button");
       if (!btn || btn.disabled) return;
@@ -1924,9 +2066,8 @@ body:not(.v-search) .chips{display:none}
         renderSheetHead(); renderSheetActions();
       }).catch(function(){});
     }
-    getJSON("/wiki_pages.json?search[title]=" + encodeURIComponent(name) + "&limit=1").then(function(rows){
+    workWiki(name).then(function(w){
       if (my!==sheetSeq) return;
-      var w = rows && rows[0];
       var names = w && w.other_names ? w.other_names : [];
       $("s-names").innerHTML = names.map(function(n){ return "<span>"+esc(n)+"</span>"; }).join("");
       $("s-names-wrap").hidden = !names.length;
