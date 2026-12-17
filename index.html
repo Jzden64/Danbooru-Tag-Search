@@ -398,6 +398,18 @@ body:not(.v-search) .chips{display:none}
 .char-title{font:12px var(--font-tag);color:var(--c-copyright);overflow-wrap:anywhere}
 .char-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:9px 0}
 .char-settings select{width:100%;min-width:0;border-radius:10px;color:var(--ink);background:var(--field);border:1px solid var(--line);height:40px;font-size:12px;padding-inline:5px}
+.char-genders{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;background:var(--field);border-radius:12px;padding:3px}
+.char-genders button{min-height:46px;padding:2px 0;background:transparent;color:var(--muted);border:0;border-radius:9px;cursor:pointer;font-size:12px;font-weight:700}
+.char-genders button small{display:block;font-size:11px;font-variant-numeric:tabular-nums;font-weight:500}
+.char-genders button[aria-pressed=true]{color:var(--accent-ink);background:var(--accent)}
+.char-genders button:disabled{opacity:.55;cursor:default}
+.char-filters .char-query{appearance:none;width:100%;height:40px;font-size:16px;background:var(--field);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:0 10px;margin-top:8px}
+.char-query::placeholder{font-size:13px}
+.char-grid .char-stats{display:flex;align-items:center;gap:3px 5px;flex-wrap:wrap}
+.char-stats em{font:700 10.5px var(--font-body);color:var(--muted);border-radius:5px;background:var(--surface);padding:1px 4px}
+.char-stats .female{color:#a82261;background:#ffe0ee}
+.char-stats .male{color:#1754a6;background:#dcecff}
+.char-stats .other{color:#6040a6;background:#e9e2ff}
 .char-grid .char-info{min-width:0;display:flex;flex-direction:column;gap:3px;text-align:left}
 .char-grid small{color:var(--muted);font:11px var(--font-body);font-variant-numeric:tabular-nums}
 .char-help{font-size:12px;line-height:1.55;color:var(--muted);margin:5px 0}
@@ -640,6 +652,10 @@ body:not(.v-search) .chips{display:none}
       <option value="name">名前 A → Z</option>
       <option value="source">取得順</option>
     </select>
+  </div>
+  <div class="char-filters" hidden>
+    <div class="char-genders" role="group" aria-label="性別で絞り込み"></div>
+    <input class="char-query" type="search" aria-label="キャラ名の絞り込み" placeholder="キャラ名で絞り込み" autocomplete="off" autocapitalize="off" spellcheck="false">
   </div>
   <p class="char-help" role="status"></p>
   <button class="btn btn-line char-retry" type="button" hidden>再試行</button>
@@ -953,6 +969,39 @@ body:not(.v-search) .chips{display:none}
       return rows.find(function(row){ return !row.is_deleted && row.title === name; });
     });
   }
+  // Conservative hints about fictional characters, taken only from their Wiki introduction.
+  var genderLabels = {all:"すべて",female:"女性",male:"男性",other:"その他",unknown:"不明"};
+  function wikiGender(page){
+    if (!page || page.is_deleted || !page.body) return "unknown";
+    var text = page.body.slice(0,2400)
+      .split(/^h[1-6](?:#[^.]+)?\.\s*(?:see also|external links|related|trivia|relationships|gallery|tags)/im)[0]
+      .replace(/^\s*\*.*$/gm,"")
+      .replace(/\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g,function(_,name,label){ return label || name.replace(/\s*\([^)]+\)$/,""); })
+      .replace(/\[[^\]]*\]/g," ").replace(/[_\s]+/g," ").trim().slice(0,1100);
+    if (/\b(?:unspecified|ambiguous|unknown|unclear|unconfirmed|indeterminate|undisclosed|unrevealed|selectable|variable) (?:gender|sex)\b|\b(?:gender|sex) (?:is |remains |was |can be )?(?:ambiguous|unknown|unclear|unspecified|not (?:known|stated|specified)|unconfirmed|undisclosed|unrevealed|selectable|chosen|determined|variable)|\b(?:male (?:or|and) female|female (?:or|and) male|gender depends on)\b/i.test(text)) return "unknown";
+    if (/\b(?:is|are|identifies as) (?:an? )?(?:canonically |explicitly )?(?:non[- ]?binary|agender|gender[- ]?fluid|genderless|genderqueer)\b|^(?:an? )?(?:non[- ]?binary|genderless|agender) character\b/i.test(text)) return "other";
+    var subject = text.slice(0,420);
+    // Only treat family terms as evidence when the opening defines the subject's role.
+    var role = subject.match(/^(?:(?:the |a )?(?:(?:older|younger|elder|twin|little|big|adoptive|adopted|biological) )*(mother|daughter|sister|wife|father|son|brother|husband) of\b|[^.!?]{1,70}['’]s (?:(?:older|younger|elder|twin|little|big|adoptive|adopted|biological) )*(mother|daughter|sister|wife|father|son|brother|husband)\s*(?:[.!?,]|$))/i);
+    var family = role && (role[1] || role[2]);
+    var female = /^(?:mother|daughter|sister|wife)$/i.test(family) ||
+      /(?:^|[.!?] |\bis )(?:an? |the )?(?:young |teenage |little |adult |main )?(?:woman|girl|female)\b/i.test(subject);
+    var male = /^(?:father|son|brother|husband)$/i.test(family) ||
+      /(?:^|[.!?] |\bis )(?:an? |the )?(?:young |teenage |little |adult |main )?(?:man|boy|male)\b/i.test(subject);
+    // A reference such as "his sister" alone does not establish anyone's gender.
+    var she = (text.match(/\bshe\b/gi)||[]).length;
+    var he = (text.match(/\bhe\b/gi)||[]).length;
+    var her = (text.match(/\b(?:her|hers|herself)\b/gi)||[]).length;
+    var his = (text.match(/\b(?:his|him|himself)\b/gi)||[]).length;
+    if ((she || female) && (he || male)) return "unknown";
+    if (!female && !male && /\b(?:they|them|their)\b/i.test(subject) && !/^(?:she|he)\b/i.test(subject)) return "unknown";
+    if (female || (she && (she+her >= 2 || /(?:^|[.!?] )she (?:is|has|wears)\b/i.test(text))) || (!he && !his && her >= 3)) return "female";
+    if (male || (he && (he+his >= 2 || /(?:^|[.!?] )he (?:is|has|wears)\b/i.test(text))) || (!she && !her && his >= 3)) return "male";
+    return "unknown";
+  }
+  function characterRecord(tag,page){
+    return {name:tag.name,post_count:tag.post_count,gender:wikiGender(page)};
+  }
   function relatedCharacters(work){
     return cachedCharacters("related:"+work,async function(signal){
       var params = new URLSearchParams({query:work,category:"character",limit:50});
@@ -962,7 +1011,14 @@ body:not(.v-search) .chips{display:none}
         var tag = row.tag;
         if (activeCharacter(tag)) tags.set(tag.name,tag);
       });
-      return Array.from(tags.values());
+      var pages = await lookupBatches(tags.keys(),"wiki_pages","title_comma","title,body,is_deleted",signal);
+      var byTitle = new Map(pages.map(function(page){ return [page.title,page]; }));
+      return Array.from(tags.values(),function(tag){
+        var page = byTitle.get(tag.name);
+        var record = characterRecord(tag,page);
+        record.confirmed = !!(page && confirmsWork(page,work));
+        return record;
+      });
     });
   }
   function activeCharacter(tag){
@@ -1018,23 +1074,15 @@ body:not(.v-search) .chips{display:none}
     if (batch.length) await append();
     return rows;
   }
-  async function confirmedByIntro(work,signal){
-    // If no roster exists, require an explicit affiliation in the character's introduction.
-    var candidates = await relatedCharacters(work);
-    var pages = await lookupBatches(candidates.map(function(t){ return t.name; }),
-      "wiki_pages","title_comma","title,body,is_deleted",signal);
-    var confirmed = new Set();
-    pages.forEach(function(page){
-      if (page.is_deleted || !page.body) return;
-      var intro = page.body.trim().split(/\r?\n/)[0].replace(/\[\/?[bi]\]/gi,"");
-      if (guestSection.test(intro)) return;
-      var link = intro.match(/\[\[([^\]]+)\]\]/);
-      if (!link || wikiTitle(link[1]) !== work) return;
-      var before = intro.slice(0,link.index);
-      if (/\b(?:character|protagonist|antagonist|heroine|npc|member|student|playable unit)\b[^.!?]{0,60}\b(?:from|in|of)\s+(?:the |game |series |manga |anime )*$/i.test(before) ||
-          /^\s*\[\[[^\]]+\]\]\s+(?:series )?(?:character|protagonist|antagonist)\b/i.test(intro)) confirmed.add(page.title);
-    });
-    return candidates.filter(function(tag){ return confirmed.has(tag.name); });
+  function confirmsWork(page,work){
+    if (page.is_deleted || !page.body) return false;
+    var intro = page.body.trim().split(/\r?\n/)[0].replace(/\[\/?[bi]\]/gi,"");
+    if (guestSection.test(intro)) return false;
+    var link = intro.match(/\[\[([^\]]+)\]\]/);
+    if (!link || wikiTitle(link[1]) !== work) return false;
+    var before = intro.slice(0,link.index);
+    return /\b(?:character|protagonist|antagonist|heroine|npc|member|student|playable unit)\b[^.!?]{0,60}\b(?:from|in|of)\s+(?:the |game |series |manga |anime )*$/i.test(before) ||
+        /^\s*\[\[[^\]]+\]\]\s+(?:series )?(?:character|protagonist|antagonist)\b/i.test(intro);
   }
   function wikiCharacters(work){
     return cachedCharacters("cast:"+work,async function(signal){
@@ -1046,9 +1094,9 @@ body:not(.v-search) .chips{display:none}
         var listPage = await workWiki(roster);
         if (listPage && listPage.body) castFromWiki(listPage.body,true).forEach(function(n){ names.add(n); });
       }
-      if (!names.size) return confirmedByIntro(work,signal);
-      var tags = await lookupBatches(names,"tags","name_comma","name,category,post_count,is_deprecated",signal);
-      var byName = new Map(tags.filter(activeCharacter).map(function(t){ return [t.name,t]; }));
+      if (!names.size) return (await relatedCharacters(work)).filter(function(t){ return t.confirmed; });
+      var tags = await lookupBatches(names,"tags","name_comma","name,category,post_count,is_deprecated,wiki_page[body,is_deleted]",signal);
+      var byName = new Map(tags.filter(activeCharacter).map(function(t){ return [t.name,characterRecord(t,t.wiki_page)]; }));
       return Array.from(names).map(function(n){ return byName.get(n); }).filter(Boolean);
     });
   }
@@ -1060,7 +1108,16 @@ body:not(.v-search) .chips{display:none}
     var title = part("char-title"), help = part("char-help"), grid = part("char-grid");
     var all = part("char-all"), add = part("char-add"), retry = part("char-retry");
     var source = part("char-mode"), sortBy = part("char-sort");
-    var tags = [], generation = 0;
+    var tags = [], generation = 0, gender = "all";
+    var filters = part("char-filters"), genders = part("char-genders"), query = part("char-query");
+    function updateFilters(){
+      var totals = {all:tags.length,female:0,male:0,other:0,unknown:0};
+      tags.forEach(function(t){ totals[t.gender]++; });
+      genders.innerHTML = Object.keys(totals).map(function(key){
+        return '<button type="button" data-gender="'+key+'" aria-pressed="'+(key===gender)+'"'+
+          (totals[key] ? "" : " disabled")+'>'+genderLabels[key]+'<small>'+totals[key]+'</small></button>';
+      }).join("");
+    }
     var countFormat = new Intl.NumberFormat("ja-JP");
     function sync(){
       if (!work || !names.length) return;
@@ -1073,15 +1130,21 @@ body:not(.v-search) .chips{display:none}
         btn.setAttribute("aria-pressed",selected.has(name));
         var label = btn.querySelector("b");
         if (label.textContent !== nameOut(name)) label.textContent = nameOut(name);
-        btn.setAttribute("aria-label",nameOut(name)+" "+btn.querySelector("small").textContent+(on ? " 追加済み" : ""));
+        btn.setAttribute("aria-label",nameOut(name)+" "+btn.querySelector("em").textContent+" "+btn.querySelector("small").textContent+(on ? " 追加済み" : ""));
       });
       all.disabled = !available;
-      all.textContent = available && selected.size === available ? "選択解除" : "全選択";
+      all.textContent = available && selected.size === available ? "選択解除" : gender === "all" ? "全選択" : genderLabels[gender]+"を全選択";
       add.disabled = !selected.size;
       add.textContent = !available ? "すべて追加済み" : selected.size ? selected.size+"件をプロンプトに追加" : "プロンプトに追加";
     }
     function draw(){
-      var rows = tags.slice();
+      var term = query.value.trim().toLowerCase().replace(/\s+/g,"_");
+      var rows = tags.filter(function(t){
+        return (gender === "all" || gender === t.gender) && t.name.toLowerCase().includes(term);
+      });
+      grid.hidden = part("char-actions").hidden = !rows.length;
+      help.textContent = (rows.length ? rows.length+"件表示" : "該当なし")+
+        " · 性別はWikiから推定 · 投稿数はタグ全体";
       function byName(a,b){ return a.name.localeCompare(b.name,"en"); }
       if (sortBy.value === "name") rows.sort(byName);
       else if (sortBy.value !== "source"){
@@ -1091,7 +1154,7 @@ body:not(.v-search) .chips{display:none}
       names = rows.map(function(t){ return t.name; });
       grid.innerHTML = rows.map(function(tag,i){
         var count = countFormat.format(tag.post_count);
-        return '<button type="button" data-index="'+i+'"><span aria-hidden="true"></span><span class="char-info"><b></b><small>'+count+' 件</small></span></button>';
+        return '<button type="button" data-index="'+i+'"><span aria-hidden="true"></span><span class="char-info"><b></b><span class="char-stats"><em class="'+tag.gender+'">'+genderLabels[tag.gender]+'</em><small>'+count+' 件</small></span></span></button>';
       }).join("");
       grid.scrollTop = 0;
       sync();
@@ -1101,7 +1164,9 @@ body:not(.v-search) .chips{display:none}
       names = []; tags = [];
       selected.clear();
       grid.replaceChildren();
-      retry.hidden = grid.hidden = part("char-actions").hidden = true;
+      gender = "all";
+      query.value = "";
+      filters.hidden = retry.hidden = grid.hidden = part("char-actions").hidden = true;
       sortBy.disabled = true;
       if (!work) return;
       title.textContent = nameOut(work);
@@ -1114,8 +1179,8 @@ body:not(.v-search) .chips{display:none}
           help.textContent = strict ? "Wikiで所属を確認できませんでした。範囲を変更すると関連キャラを検索できます。" : "関連キャラは見つかりませんでした。";
           return;
         }
-        help.textContent = (strict ? "Wikiで確認 " : "共演などを含む ")+tags.length+"件 · 投稿数はタグ全体の件数";
-        grid.hidden = part("char-actions").hidden = sortBy.disabled = false;
+        filters.hidden = sortBy.disabled = false;
+        updateFilters();
         draw();
       }).catch(function(err){
         if (generation !== id) return;
@@ -1132,6 +1197,15 @@ body:not(.v-search) .chips{display:none}
       if (!sortBy.value) sortBy.value = "most";
       refresh();
     }
+    genders.onclick = function(e){
+      var button = e.target.closest("[data-gender]");
+      if (!button || button.disabled || button.dataset.gender === gender) return;
+      gender = button.dataset.gender;
+      Array.from(genders.children).forEach(function(b){ b.setAttribute("aria-pressed",b === button); });
+      selected.clear();
+      draw();
+    };
+    query.oninput = function(){ selected.clear(); draw(); };
     source.onchange = retry.onclick = refresh;
     sortBy.onchange = function(){ store("dtd.charSort",sortBy.value); draw(); };
     grid.onclick = function(e){
