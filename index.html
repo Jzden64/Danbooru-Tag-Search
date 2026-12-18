@@ -969,34 +969,80 @@ body:not(.v-search) .chips{display:none}
       return rows.find(function(row){ return !row.is_deleted && row.title === name; });
     });
   }
-  // Conservative hints about fictional characters, taken only from their Wiki introduction.
   var genderLabels = {all:"すべて",female:"女性",male:"男性",other:"その他",unknown:"不明"};
+  // Use the subject's introduction, omitting lists, references and other characters' profiles.
   function wikiGender(page){
     if (!page || page.is_deleted || !page.body) return "unknown";
-    var text = page.body.slice(0,2400)
-      .split(/^h[1-6](?:#[^.]+)?\.\s*(?:see also|external links|related|trivia|relationships|gallery|tags)/im)[0]
-      .replace(/^\s*\*.*$/gm,"")
-      .replace(/\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g,function(_,name,label){ return label || name.replace(/\s*\([^)]+\)$/,""); })
-      .replace(/\[[^\]]*\]/g," ").replace(/[_\s]+/g," ").trim().slice(0,1100);
-    if (/\b(?:unspecified|ambiguous|unknown|unclear|unconfirmed|indeterminate|undisclosed|unrevealed|selectable|variable) (?:gender|sex)\b|\b(?:gender|sex) (?:is |remains |was |can be )?(?:ambiguous|unknown|unclear|unspecified|not (?:known|stated|specified)|unconfirmed|undisclosed|unrevealed|selectable|chosen|determined|variable)|\b(?:male (?:or|and) female|female (?:or|and) male|gender depends on)\b/i.test(text)) return "unknown";
-    if (/\b(?:is|are|identifies as) (?:an? )?(?:canonically |explicitly )?(?:non[- ]?binary|agender|gender[- ]?fluid|genderless|genderqueer)\b|^(?:an? )?(?:non[- ]?binary|genderless|agender) character\b/i.test(text)) return "other";
-    var subject = text.slice(0,420);
-    // Only treat family terms as evidence when the opening defines the subject's role.
-    var role = subject.match(/^(?:(?:the |a )?(?:(?:older|younger|elder|twin|little|big|adoptive|adopted|biological) )*(mother|daughter|sister|wife|father|son|brother|husband) of\b|[^.!?]{1,70}['’]s (?:(?:older|younger|elder|twin|little|big|adoptive|adopted|biological) )*(mother|daughter|sister|wife|father|son|brother|husband)\s*(?:[.!?,]|$))/i);
-    var family = role && (role[1] || role[2]);
-    var female = /^(?:mother|daughter|sister|wife)$/i.test(family) ||
-      /(?:^|[.!?] |\bis )(?:an? |the )?(?:young |teenage |little |adult |main )?(?:woman|girl|female)\b/i.test(subject);
-    var male = /^(?:father|son|brother|husband)$/i.test(family) ||
-      /(?:^|[.!?] |\bis )(?:an? |the )?(?:young |teenage |little |adult |main )?(?:man|boy|male)\b/i.test(subject);
-    // A reference such as "his sister" alone does not establish anyone's gender.
-    var she = (text.match(/\bshe\b/gi)||[]).length;
-    var he = (text.match(/\bhe\b/gi)||[]).length;
-    var her = (text.match(/\b(?:her|hers|herself)\b/gi)||[]).length;
-    var his = (text.match(/\b(?:his|him|himself)\b/gi)||[]).length;
-    if ((she || female) && (he || male)) return "unknown";
-    if (!female && !male && /\b(?:they|them|their)\b/i.test(subject) && !/^(?:she|he)\b/i.test(subject)) return "unknown";
-    if (female || (she && (she+her >= 2 || /(?:^|[.!?] )she (?:is|has|wears)\b/i.test(text))) || (!he && !his && her >= 3)) return "female";
-    if (male || (he && (he+his >= 2 || /(?:^|[.!?] )he (?:is|has|wears)\b/i.test(text))) || (!she && !her && his >= 3)) return "male";
+    var text = page.body.slice(0,5000)
+      .split(/^h[1-6](?:#[^.]+)?\.\s*(?:see also|external links|related|trivia|relationships|gallery|tags|other characters|family|friends)/im)[0]
+      .replace(/\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g,function(_,name,label){ return label || name.replace(/\s*\([^)]+\)$/, ""); })
+      .replace(/\[[^\]\n]*\]/g,"").replace(/_/g," ")
+      .replace(/^\s*\*+\s*(?=(?:gender|sex|pronouns)\s*:)/gim,"")
+      .replace(/^\s*(?:\*|!post |!asset |(?:voiced by|voice actor|(?:Japanese |English )?CV|original artist)\s*:).*$/gim,"")
+      .replace(/^h[1-6](?:#[^.]+)?\..*$/gm,"")
+      .replace(/["“][^"”\n]+["”]/g," ")
+      .replace(/\s*\n+\s*/g,". ").replace(/\s+/g," ").trim().slice(0,1500);
+    if (!text) return "unknown";
+
+    // Unspecified or player-selectable identities take priority over depictions in adaptations.
+    if (/\b(?:unspecified|ambiguous|unknown|unclear|unconfirmed|indeterminate|undisclosed|unrevealed|selectable|variable|customizable) (?:gender|sex)\b/i.test(text) ||
+        /\b(?:gender|sex)\b[^.!?]{0,68}\b(?:ambiguous|unknown|unclear|unspecified|not (?:known|stated|specified|revealed)|unconfirmed|undisclosed|unrevealed|never (?:stated|revealed)|selectable|chosen|determined by|variable|depends|varies|customizable)\b/i.test(text) ||
+        /\b(?:either gender|male(?: (?:or|and) |\s*\/\s*)female|female(?: (?:or|and) |\s*\/\s*)male|he\/she|she\/he)\b|\(s\)he\b/i.test(text)) return "unknown";
+    var sentences = text.split(/[.!?]+(?:\s+|$)/).filter(function(line){
+      return line && !/^(?:in (?:fanart|fan art|the anime)|fan (?:art|interpretations)|fans (?:often|usually)|sometimes depicted|often depicted)/i.test(line);
+    });
+    var prose = sentences.join(". ");
+    var intro = prose.slice(0,600);
+    if (/^(?:a |the )?(?:pair of characters|group of|race of|unnamed .*?s (?:or|who)|ghost half of|one of .{1,80}spell cards)\b/i.test(intro)) return "unknown";
+
+    // Read explicit profile fields first, including formatted DText bullet points.
+    var fields = new Set();
+    sentences.forEach(function(line){
+      var field = line.match(/^(?:gender|sex)\s*:\s*(female|male|non[- ]?binary|agender|gender[- ]?fluid|genderless|genderqueer)\b/i);
+      if (field) fields.add(/^(?:fe)?male$/i.test(field[1]) ? field[1].toLowerCase() : "other");
+    });
+    if (fields.size) return fields.size === 1 ? fields.values().next().value : "unknown";
+    if (/(?:^|[.!?] )(?:(?!her |his |their )[\w-]+(?: [\w-]+)? (?:is|are|identifies as) )?(?:an? )?(?:canonically |explicitly )?(?:non[- ]?binary|agender|gender[- ]?fluid|genderless|genderqueer)\b/i.test(prose)) return "other";
+
+    // Match roles that describe the subject, not references like "her brother".
+    var bio = new Set();
+    sentences.slice(0,6).forEach(function(line){
+      var detail = line.match(/^(her|his) (?:(?:full |real |given |family |birth )?name (?:is|literally translates)|signature weapon is|(?:sole |first )?appearance (?:is|was))\b/i);
+      if (detail) bio.add(/^her$/i.test(detail[1]) ? "female" : "male");
+      if (/^pronouns\s*:\s*she\s*\/\s*her\b/i.test(line)) bio.add("female");
+      if (/^pronouns\s*:\s*he\s*\/\s*him\b/i.test(line)) bio.add("male");
+      if (/^(?:her|his|their|my|our|your)\b/i.test(line)) return;
+      var role = line.match(/(?:^|, |\band |\bis )(?:(?:the|a|an) )?(?:(?:older|younger|elder|eldest|youngest|twin|little|big|adoptive|adopted|biological|only|half|step)[ -])*(mother|daughter|sister|wife|father|son|brother|husband|grandmother|grandfather) of\b/i)
+              || line.match(/(?:^|, |\bis |\band |& )(?!(?:\w+ ){0,2}(?:of|with|to|alongside) )[\w-]+(?: [\w-]+){0,3}['’]s (?:(?:older|younger|elder|twin|little|big|adoptive|adopted|biological) )*(mother|daughter|sister|wife|father|son|brother|husband)\s*(?:,|$)/i);
+      if (role) bio.add(/^(?:grandmother|mother|daughter|sister|wife)$/i.test(role[1]) ? "female" : "male");
+      var def = line.match(/^(?:[\w-]+(?: [\w-]+)? is )?(?:an? |the )?(?:(?:young|teenage|little|adult|main|playable|human|high school) )*(woman|girl|female|heiress|goddess|princess|queen|boy|man|male|prince|king)\b(?! (?:group|band|scout|friend|and|or)\b)/i);
+      if (def) bio.add(/^(?:woman|girl|female|heiress|goddess|princess|queen)$/i.test(def[1]) ? "female" : "male");
+      var explicit = line.match(/^(?:notable for being |is )?the (?:first|only|last) (male|female) character\b/i);
+      if (explicit) bio.add(explicit[1].toLowerCase());
+    });
+    if (bio.size){
+      if (bio.size > 1 || (bio.has("male") && /^she\b/i.test(prose)) ||
+          (bio.has("female") && /^he\b/i.test(prose))) return "unknown";
+      return bio.values().next().value;
+    }
+
+    // Prefer sentence subjects. "Their" can refer to a team, and "him" to a teammate.
+    var description = sentences.slice(0,4).join(". ");
+    if (/^(?:they|their)\b/i.test(prose)) return "unknown";
+    var she = (prose.match(/\bshe\b/gi)||[]).length;
+    var he = (prose.match(/\bhe\b/gi)||[]).length;
+    var her = (prose.match(/\b(?:her|hers|herself)\b/gi)||[]).length;
+    var his = (prose.match(/\b(?:his|him|himself)\b/gi)||[]).length;
+    if (she && he) return "unknown";
+    if (she) return she+her >= 2 || /(?:^|[.!?] |\bwhere )she\b/i.test(description) ? "female" : "unknown";
+    if (he) return he+his >= 2 || /(?:^|[.!?] |\bwhere )he\b/i.test(description) ? "male" : "unknown";
+    if ((her && his) || /\bthey (?:are|have|wear|identify)\b/i.test(description)) return "unknown";
+    if ((her >= 2 && /(?:^|[.!?] )her /i.test(intro)) ||
+        (her >= 3 && /\b(?:on her own|her (?:head|hair|usual|family|face))\b/i.test(prose)) ||
+        /\b(?:in her [^.!?]{1,35}form|her twin (?:brother|sister)|wears her|ties her)\b/i.test(intro)) return "female";
+    if ((his >= 2 && /(?:^|[.!?] )his /i.test(intro)) ||
+        (his >= 3 && /\b(?:on his own|his (?:head|hair|usual|family|face))\b/i.test(prose)) ||
+        /\b(?:in his [^.!?]{1,35}form|his twin (?:brother|sister)|wears his|ties his)\b/i.test(intro)) return "male";
     return "unknown";
   }
   function characterRecord(tag,page){
